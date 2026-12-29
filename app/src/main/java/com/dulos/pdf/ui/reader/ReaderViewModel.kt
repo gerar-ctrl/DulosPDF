@@ -83,6 +83,16 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     private var tocLoaded = false
     private var sizeBytes: Long = 0L
 
+    init {
+        viewModelScope.launch {
+            repository.globalTheme.collect { theme ->
+                _uiState.update { state ->
+                    if (state.themeMode == theme) state else state.copy(themeMode = theme)
+                }
+            }
+        }
+    }
+
     fun openDocument(uriString: String, displayName: String) {
         if (_uiState.value.uriString == uriString && pageRenderer?.isOpen == true) return
 
@@ -166,7 +176,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                     lineHeightMultiplier = savedState.lineHeightMultiplier,
                     marginDp = savedState.marginDp,
                     textAlignment = savedState.textAlignment,
-                    themeMode = savedState.themeMode,
+                    themeMode = repository.globalTheme.value,
                     isFavorite = savedState.isFavorite,
                     bookmarks = savedState.bookmarks
                 )

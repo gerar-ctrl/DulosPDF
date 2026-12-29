@@ -1,9 +1,12 @@
 package com.dulos.pdf.ui.reader
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -115,6 +118,7 @@ fun ReaderScreen(
     var showJumpDialog by remember { mutableStateOf(false) }
     var showSearchSheet by remember { mutableStateOf(false) }
     var showTocSheet by remember { mutableStateOf(false) }
+    var geminiParagraph by remember { mutableStateOf<String?>(null) }
 
     // Independent local reader brightness & true immersive fullscreen insets
     ReaderBrightnessEffect(brightnessOverride = state.localBrightness)
@@ -124,6 +128,7 @@ fun ReaderScreen(
     // Close overlays or exit fullscreen first, then go back to Library cleanly.
     BackHandler {
         when {
+            geminiParagraph != null -> geminiParagraph = null
             showTypographySheet -> showTypographySheet = false
             showSearchSheet -> showSearchSheet = false
             showTocSheet -> showTocSheet = false
@@ -153,6 +158,16 @@ fun ReaderScreen(
         } else {
             Toast.makeText(context, "Activa Modo Lectura para compartir el texto de esta página", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    val sendToGemini: (String, String) -> Unit = { paragraph, instruction ->
+        launchGeminiWithPrompt(
+            context = context,
+            documentTitle = Formatters.cleanPdfTitle(state.documentTitle),
+            pageNumber = state.currentPage + 1,
+            paragraph = paragraph,
+            instruction = instruction
+        )
     }
 
     val showChrome = !state.isFullscreen || state.errorMessage != null || state.isLoadingDocument
@@ -285,6 +300,7 @@ fun ReaderScreen(
                                 onReturnToClassic = onReturnToClassic,
                                 onCopyText = copyToClipboard,
                                 onShareText = shareText,
+                                onAskGemini = { paragraph -> geminiParagraph = paragraph },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -408,6 +424,18 @@ fun ReaderScreen(
             onToggleCurrentBookmark = onToggleBookmark,
             onJumpToPage = onJumpToPage,
             onDismiss = { showTocSheet = false }
+        )
+    }
+
+    val selectedParagraphForGemini = geminiParagraph
+    if (selectedParagraphForGemini != null) {
+        AskGeminiSheet(
+            paragraph = selectedParagraphForGemini,
+            onDismiss = { geminiParagraph = null },
+            onSendToGemini = { instruction ->
+                geminiParagraph = null
+                sendToGemini(selectedParagraphForGemini, instruction)
+            }
         )
     }
 }
@@ -744,4 +772,98 @@ private fun ReaderBottomBar(
             }
         }
     }
+}
+
+private const val GEMINI_PACKAGE_NAME = "com.google.android.apps.bard"
+private const val GEMINI_WEB_URL = "https://gemini.google.com/app"
+
+/**
+ * Builds the full prompt (instruction + source context + paragraph), copies it to the clipboard
+ * as a safety net, and launches Gemini (native app if installed, otherwise Gemini web) directly
+ * on top of Dulos PDF's activity stack (without FLAG_ACTIVITY_NEW_TASK) so pressing Back returns
+ * the user seamlessly to the exact reading position in Dulos PDF.
+ */
+internal fun launchGeminiWithPrompt(
+    context: Context,
+    documentTitle: String,
+    pageNumber: Int,
+    paragraph: String,
+    instruction: String
+) {
+    val cleanParagraph = paragraph.trim()
+    if (cleanParagraph.isBlank()) return
+
+    val cleanInstruction = instruction.trim().ifBlank { "Explica claramente el siguiente párrafo:" }
+    val fullPrompt = buildString {
+        append(cleanInstruction)
+        if (documentTitle.isNotBlank()) {
+            append("\n\n(Fuente: ")
+            append(documentTitle)
+            append(", página ")
+            append(pageNumber)
+            append(")")
+        }
+        append("\n\n\"")
+        append(cleanParagraph)
+        append("\"")
+    }
+
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.setPrimaryClip(ClipData.newPlainText("Dulos PDF → Gemini", fullPrompt))
+
+    val hostContext: Context = context.findActivity() ?: context
+    val pm = hostContext.packageManager
+
+    // 1. Prefer sending directly to the official Gemini app via ACTION_SEND (pre-fills prompt & returns on Back)
+    val geminiSendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        setPackage(GEMINI_PACKAGE_NAME)
+        putExtra(Intent.EXTRA_SUBJECT, documentTitle)
+        putExtra(Intent.EXTRA_TEXT, fullPrompt)
+    }
+    if (geminiSendIntent.resolveActivity(pm) != null) {
+        val launched = runCatching { hostContext.startActivity(geminiSendIntent) }.isSuccess
+        if (launched) return
+    }
+
+    // 2. If Gemini app is installed without ACTION_SEND, launch it directly (prompt is already in clipboard)
+    val geminiLaunchIntent = pm.getLaunchIntentForPackage(GEMINI_PACKAGE_NAME)
+    if (geminiLaunchIntent != null) {
+        if (hostContext is Activity) {
+            geminiLaunchIntent.flags = geminiLaunchIntent.flags and Intent.FLAG_ACTIVITY_NEW_TASK.inv()
+        }
+        val launched = runCatching { hostContext.startActivity(geminiLaunchIntent) }.isSuccess
+        if (launched) {
+            Toast.makeText(
+                context,
+                "Instrucción y párrafo copiados. Pégalos en Gemini (Atrás para volver a Dulos PDF).",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+    }
+
+    // 3. Fallback: open Gemini on the web in the same task stack so Back returns directly to Dulos PDF
+    val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(GEMINI_WEB_URL))
+    val openedWeb = runCatching { hostContext.startActivity(webIntent) }.isSuccess
+    if (openedWeb) {
+        Toast.makeText(
+            context,
+            "Instrucción y párrafo copiados. Pégalos en Gemini (Atrás para volver a Dulos PDF).",
+            Toast.LENGTH_LONG
+        ).show()
+    } else {
+        // 4. Last resort: standard Android share sheet
+        val fallbackShare = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, fullPrompt)
+        }
+        hostContext.startActivity(Intent.createChooser(fallbackShare, "Enviar a Gemini"))
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

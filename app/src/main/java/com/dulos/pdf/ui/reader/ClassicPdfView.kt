@@ -104,9 +104,7 @@ fun ClassicPdfView(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                if (extra.isDark) Color(0xFF0E0E11) else Color(0xFFE6E3DC)
-            )
+            .background(classicBackdropColor(readingTheme))
             .pointerInput(scrollMode, pageFitMode, pageCount) {
                 detectTapGestures(
                     onTap = { tapOffset ->
@@ -301,7 +299,7 @@ fun ClassicPdfView(
                 val leafModifier = Modifier
                     .fillMaxSize()
                     .bookPageFlipTransition(pagerState, pageIndex)
-                    .background(if (extra.isDark) Color(0xFF0E0E11) else Color(0xFFE6E3DC))
+                    .background(classicBackdropColor(readingTheme))
 
                 if (pageFitMode == PageFitMode.SHOW_EDGES) {
                     Box(
@@ -370,7 +368,7 @@ private fun PdfPageCard(
             .fillMaxWidth()
             .aspectRatio(aspectRatio.coerceIn(0.45f, 1.85f)),
         shape = RoundedCornerShape(6.dp),
-        color = Color.White,
+        color = extra.paperBackground,
         border = if (showVisibleBorder) BorderStroke(1.5.dp, extra.accent.copy(alpha = 0.45f)) else null,
         shadowElevation = 3.dp
     ) {
@@ -418,15 +416,21 @@ private fun PdfPageCard(
     }
 }
 
+private fun classicBackdropColor(theme: ReadingTheme): Color = when (theme) {
+    ReadingTheme.LIGHT -> Color(0xFFE6E3DC)
+    ReadingTheme.SEPIA -> Color(0xFFE4D6BC)
+    ReadingTheme.DARK -> Color(0xFF0A0A0D)
+}
+
 internal fun buildPageColorFilter(theme: ReadingTheme): ColorFilter? {
     return when (theme) {
         ReadingTheme.LIGHT -> null
         ReadingTheme.SEPIA -> ColorFilter.colorMatrix(
             ColorMatrix(
                 floatArrayOf(
-                    0.96f, 0f, 0f, 0f, 0f,
-                    0f, 0.91f, 0f, 0f, 0f,
-                    0f, 0f, 0.80f, 0f, 0f,
+                    0.886f, 0f, 0f, 0f, 18f,
+                    0f, 0.878f, 0f, 0f, 12f,
+                    0f, 0f, 0.831f, 0f, 4f,
                     0f, 0f, 0f, 1f, 0f
                 )
             )
@@ -434,9 +438,9 @@ internal fun buildPageColorFilter(theme: ReadingTheme): ColorFilter? {
         ReadingTheme.DARK -> ColorFilter.colorMatrix(
             ColorMatrix(
                 floatArrayOf(
-                    -0.88f, 0f, 0f, 0f, 232f,
-                    0f, -0.88f, 0f, 0f, 228f,
-                    0f, 0f, -0.88f, 0f, 220f,
+                    -0.839f, 0f, 0f, 0f, 232f,
+                    0f, -0.820f, 0f, 0f, 227f,
+                    0f, 0f, -0.773f, 0f, 218f,
                     0f, 0f, 0f, 1f, 0f
                 )
             )

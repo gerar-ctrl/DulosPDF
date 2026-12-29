@@ -1,9 +1,12 @@
 package com.dulos.pdf.ui.reader
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,11 +18,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
@@ -29,6 +35,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,6 +48,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -465,6 +473,172 @@ fun TocAndBookmarksSheet(
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+    }
+}
+
+private data class GeminiInstructionPreset(
+    val label: String,
+    val prompt: String
+)
+
+private val GEMINI_PRESETS = listOf(
+    GeminiInstructionPreset(
+        label = "Explicar",
+        prompt = "Explica claramente el siguiente párrafo:"
+    ),
+    GeminiInstructionPreset(
+        label = "Desarrollar",
+        prompt = "Desarrolla y profundiza las ideas del siguiente párrafo:"
+    ),
+    GeminiInstructionPreset(
+        label = "Resumir",
+        prompt = "Resume en puntos clave el siguiente párrafo:"
+    ),
+    GeminiInstructionPreset(
+        label = "Ejemplos",
+        prompt = "Explica el siguiente párrafo con ejemplos prácticos:"
+    ),
+    GeminiInstructionPreset(
+        label = "Traducir",
+        prompt = "Traduce al español y explica brevemente el siguiente párrafo:"
+    )
+)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun AskGeminiSheet(
+    paragraph: String,
+    onDismiss: () -> Unit,
+    onSendToGemini: (instruction: String) -> Unit
+) {
+    val extra = LocalDulosColors.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var selectedPresetIndex by remember { mutableIntStateOf(0) }
+    var instruction by remember { mutableStateOf(GEMINI_PRESETS[0].prompt) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = extra.cardSurface,
+        contentColor = extra.readerText
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = extra.accent,
+                    modifier = Modifier.size(26.dp)
+                )
+                Text(
+                    text = "Consultar con Gemini",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = extra.readerText
+                )
+            }
+
+            Surface(
+                color = extra.paperBackground,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, extra.subtleBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = paragraph.trim(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = extra.readerSecondaryText,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+
+            Text(
+                text = "Elige una instrucción rápida o escribe la tuya:",
+                style = MaterialTheme.typography.labelLarge,
+                color = extra.readerSecondaryText
+            )
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                GEMINI_PRESETS.forEachIndexed { index, preset ->
+                    FilterChip(
+                        selected = selectedPresetIndex == index,
+                        onClick = {
+                            selectedPresetIndex = index
+                            instruction = preset.prompt
+                        },
+                        label = { Text(preset.label) }
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = instruction,
+                onValueChange = { value ->
+                    instruction = value
+                    selectedPresetIndex = GEMINI_PRESETS.indexOfFirst { it.prompt == value }
+                },
+                label = { Text("Instrucción para Gemini") },
+                placeholder = { Text("Ej: Explica este párrafo con palabras sencillas…") },
+                minLines = 2,
+                maxLines = 4,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Text(
+                text = "Se enviará la instrucción junto con el párrafo a Gemini. Al presionar Atrás volverás directamente a tu lectura en Dulos PDF.",
+                style = MaterialTheme.typography.bodySmall,
+                color = extra.readerSecondaryText
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Cancelar")
+                }
+                Button(
+                    onClick = {
+                        val finalInstruction = instruction.trim().ifBlank { GEMINI_PRESETS[0].prompt }
+                        onSendToGemini(finalInstruction)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = extra.accent),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1.4f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Abrir en Gemini")
+                }
+            }
+
             Spacer(modifier = Modifier.height(12.dp))
         }
     }

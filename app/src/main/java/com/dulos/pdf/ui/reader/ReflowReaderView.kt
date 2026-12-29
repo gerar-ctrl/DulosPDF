@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +32,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Share
@@ -110,6 +113,7 @@ fun ReflowReaderView(
     onReturnToClassic: () -> Unit,
     onCopyText: (String) -> Unit,
     onShareText: (String) -> Unit,
+    onAskGemini: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val extra = LocalDulosColors.current
@@ -120,7 +124,7 @@ fun ReflowReaderView(
         .fillMaxSize()
         .background(
             if (scrollMode == ClassicScrollMode.BOOK_FLIP || (pageFitMode == PageFitMode.SHOW_EDGES && !isFullscreen)) {
-                if (extra.isDark) Color(0xFF0A0A0D) else Color(0xFFE7E3DA)
+                if (extra.isDark) Color(0xFF0A0A0D) else extra.subtleBorder
             } else {
                 extra.paperBackground
             }
@@ -207,7 +211,8 @@ fun ReflowReaderView(
                         onOpenScannedZoom = onOpenScannedZoom,
                         onReturnToClassic = onReturnToClassic,
                         onCopyText = onCopyText,
-                        onShareText = onShareText
+                        onShareText = onShareText,
+                        onAskGemini = onAskGemini
                     )
                 }
             }
@@ -235,7 +240,8 @@ fun ReflowReaderView(
                 onOpenScannedZoom = onOpenScannedZoom,
                 onReturnToClassic = onReturnToClassic,
                 onCopyText = onCopyText,
-                onShareText = onShareText
+                onShareText = onShareText,
+                onAskGemini = onAskGemini
             )
         }
     }
@@ -264,7 +270,8 @@ private fun ReflowSinglePageBody(
     onOpenScannedZoom: () -> Unit,
     onReturnToClassic: () -> Unit,
     onCopyText: (String) -> Unit,
-    onShareText: (String) -> Unit
+    onShareText: (String) -> Unit,
+    onAskGemini: (String) -> Unit
 ) {
     val extra = LocalDulosColors.current
     val listState = rememberLazyListState()
@@ -370,6 +377,10 @@ private fun ReflowSinglePageBody(
                                         onShareParagraph = {
                                             onShareText(block.text)
                                             focusedBlockId = null
+                                        },
+                                        onAskGeminiParagraph = {
+                                            onAskGemini(block.text)
+                                            focusedBlockId = null
                                         }
                                     )
                                 }
@@ -433,6 +444,10 @@ private fun ReflowSinglePageBody(
                                 },
                                 onShareParagraph = {
                                     onShareText(block.text)
+                                    focusedBlockId = null
+                                },
+                                onAskGeminiParagraph = {
+                                    onAskGemini(block.text)
                                     focusedBlockId = null
                                 }
                             )
@@ -532,7 +547,7 @@ private fun ReflowPageFooter(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ReflowTextBlockItem(
     block: ReflowBlock,
@@ -546,7 +561,8 @@ private fun ReflowTextBlockItem(
     onSingleTap: () -> Unit,
     onLongPress: () -> Unit,
     onCopyParagraph: () -> Unit,
-    onShareParagraph: () -> Unit
+    onShareParagraph: () -> Unit,
+    onAskGeminiParagraph: () -> Unit
 ) {
     val extra = LocalDulosColors.current
 
@@ -670,30 +686,54 @@ private fun ReflowTextBlockItem(
         }
 
         if (showQuickActions) {
-            Row(
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                Surface(
+                    onClick = onAskGeminiParagraph,
+                    shape = RoundedCornerShape(10.dp),
+                    color = extra.accentContainer,
+                    border = BorderStroke(1.dp, extra.accent.copy(alpha = 0.55f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = extra.onAccentContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Gemini",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = extra.onAccentContainer
+                        )
+                    }
+                }
                 TextButton(onClick = onCopyParagraph) {
                     Icon(
                         imageVector = Icons.Rounded.ContentCopy,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text("Copiar párrafo")
                 }
-                Spacer(modifier = Modifier.width(4.dp))
                 TextButton(onClick = onShareParagraph) {
                     Icon(
                         imageVector = Icons.Rounded.Share,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text("Compartir")
                 }
             }
