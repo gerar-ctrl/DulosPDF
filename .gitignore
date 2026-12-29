@@ -12,3 +12,4 @@
 *.keystore
 DulosPDF.apk
 /dist
+.kotlin/
