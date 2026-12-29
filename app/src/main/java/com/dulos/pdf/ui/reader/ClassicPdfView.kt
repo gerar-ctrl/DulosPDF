@@ -56,11 +56,14 @@ import com.dulos.pdf.model.ClassicScrollMode
 import com.dulos.pdf.model.PageFitMode
 import com.dulos.pdf.model.ReadingTheme
 import com.dulos.pdf.ui.theme.LocalDulosColors
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 /**
  * Classic faithful PDF viewer powered by Android's native [PdfRenderer].
  * - Zero overlap with top/bottom toolbars.
+ * - Supports CONTINUOUS ("Deslizar hacia abajo") and BOOK_FLIP ("Hojear como libro" with 3D page-turn + tap zones).
  * - Supports FIT_SCREEN (fits cleanly inside phone width) and SHOW_EDGES
  *   (expanded canvas with visible borders and horizontal scroll to inspect edges/margins outside screen).
  * - Smooth pinch-to-zoom (1x..4x) and double-tap zoom with full edge-to-edge panning.
@@ -81,10 +84,16 @@ fun ClassicPdfView(
 ) {
     val extra = LocalDulosColors.current
     val pageColorFilter = remember(readingTheme) { buildPageColorFilter(readingTheme) }
+    val coroutineScope = rememberCoroutineScope()
 
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
     val horizontalScrollState = rememberScrollState()
+
+    val pagerState = rememberPagerState(
+        initialPage = currentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)),
+        pageCount = { pageCount.coerceAtLeast(1) }
+    )
 
     // Reset zoom when switching scroll mode, fit mode, or jumping pages
     LaunchedEffect(scrollMode, pageFitMode, pageJumpToken) {
@@ -98,9 +107,32 @@ fun ClassicPdfView(
             .background(
                 if (extra.isDark) Color(0xFF0E0E11) else Color(0xFFE6E3DC)
             )
-            .pointerInput(Unit) {
+            .pointerInput(scrollMode, pageFitMode, pageCount) {
                 detectTapGestures(
-                    onTap = { onToggleFullscreen() },
+                    onTap = { tapOffset ->
+                        if (scrollMode == ClassicScrollMode.BOOK_FLIP &&
+                            zoomScale <= 1.05f &&
+                            pageFitMode == PageFitMode.FIT_SCREEN &&
+                            pageCount > 1
+                        ) {
+                            val relX = tapOffset.x / size.width.toFloat().coerceAtLeast(1f)
+                            when {
+                                relX > 0.78f && pagerState.currentPage < pageCount - 1 -> {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                                    }
+                                }
+                                relX < 0.22f && pagerState.currentPage > 0 -> {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(pagerState.currentPage - 1)
+                                    }
+                                }
+                                else -> onToggleFullscreen()
+                            }
+                        } else {
+                            onToggleFullscreen()
+                        }
+                    },
                     onDoubleTap = { tapOffset ->
                         if (zoomScale > 1.05f) {
                             zoomScale = 1f
@@ -243,12 +275,7 @@ fun ClassicPdfView(
                 listContent(transformModifier)
             }
         } else {
-            val pagerState = rememberPagerState(
-                initialPage = currentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)),
-                pageCount = { pageCount }
-            )
-
-            LaunchedEffect(pageJumpToken) {
+            LaunchedEffect(pageJumpToken, scrollMode) {
                 val target = currentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
                 if (pagerState.currentPage != target) {
                     pagerState.scrollToPage(target)
@@ -268,21 +295,23 @@ fun ClassicPdfView(
             HorizontalPager(
                 state = pagerState,
                 modifier = transformModifier,
-                userScrollEnabled = zoomScale <= 1.05f && pageFitMode == PageFitMode.FIT_SCREEN,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                pageSpacing = 12.dp
+                beyondViewportPageCount = 1,
+                userScrollEnabled = zoomScale <= 1.05f && pageFitMode == PageFitMode.FIT_SCREEN
             ) { pageIndex ->
+                val leafModifier = Modifier
+                    .fillMaxSize()
+                    .bookPageFlipTransition(pagerState, pageIndex)
+                    .background(if (extra.isDark) Color(0xFF0E0E11) else Color(0xFFE6E3DC))
+
                 if (pageFitMode == PageFitMode.SHOW_EDGES) {
                     Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .horizontalScroll(horizontalScrollState),
+                        modifier = leafModifier.horizontalScroll(horizontalScrollState),
                         contentAlignment = Alignment.CenterStart
                     ) {
                         Box(
                             modifier = Modifier
                                 .width(showEdgesWidthDp)
-                                .padding(horizontal = 12.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             PdfPageCard(
@@ -298,7 +327,7 @@ fun ClassicPdfView(
                     }
                 } else {
                     Box(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = leafModifier.padding(horizontal = 10.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         PdfPageCard(

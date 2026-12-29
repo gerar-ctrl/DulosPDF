@@ -47,6 +47,7 @@ data class ReaderUiState(
     val localBrightness: Float? = null,
     val isReflowLoading: Boolean = false,
     val reflowContent: ReflowPageContent? = null,
+    val reflowPages: Map<Int, ReflowPageContent> = emptyMap(),
     val tocEntries: List<TocEntry> = emptyList(),
     val isTocLoading: Boolean = false,
     val searchQuery: String = "",
@@ -96,6 +97,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                 pageCount = 0,
                 currentPage = 0,
                 reflowContent = null,
+                reflowPages = emptyMap(),
                 tocEntries = emptyList(),
                 searchMatches = emptyList(),
                 searchQuery = "",
@@ -251,6 +253,14 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         scheduleSave()
     }
 
+    fun toggleClassicScrollMode() {
+        val next = when (_uiState.value.classicScrollMode) {
+            ClassicScrollMode.CONTINUOUS -> ClassicScrollMode.BOOK_FLIP
+            ClassicScrollMode.BOOK_FLIP -> ClassicScrollMode.CONTINUOUS
+        }
+        setClassicScrollMode(next)
+    }
+
     fun setPageFitMode(mode: PageFitMode) {
         _uiState.update { it.copy(pageFitMode = mode) }
         scheduleSave()
@@ -403,22 +413,53 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun loadReflowPage(pageIndex: Int) {
         val extractor = textExtractor ?: return
+        val existing = _uiState.value.reflowPages[pageIndex]
+        if (existing != null) {
+            _uiState.update { it.copy(isReflowLoading = false, reflowContent = existing) }
+        }
         reflowJob?.cancel()
         reflowJob = viewModelScope.launch {
-            _uiState.update { it.copy(isReflowLoading = true) }
-            val content = extractor.extractReflowPage(pageIndex)
-            _uiState.update {
-                it.copy(
+            if (existing == null) {
+                _uiState.update { it.copy(isReflowLoading = true) }
+            }
+            val content = existing ?: extractor.extractReflowPage(pageIndex)
+            _uiState.update { state ->
+                val updatedMap = pruneNeighborCache(
+                    current = state.reflowPages + (pageIndex to content),
+                    centerPage = pageIndex
+                )
+                state.copy(
                     isReflowLoading = false,
-                    reflowContent = content
+                    reflowContent = content,
+                    reflowPages = updatedMap
                 )
             }
-            // Gently prefetch the next page so turning pages in Reflow feels instantaneous
-            val next = pageIndex + 1
-            if (next < _uiState.value.pageCount) {
-                launch { extractor.extractReflowPage(next) }
+
+            // Prefetch adjacent pages (+1 and -1) into reflowPages so Book Flip reveals real text underneath
+            val total = _uiState.value.pageCount
+            val neighbors = listOf(pageIndex + 1, pageIndex - 1).filter { it in 0 until total }
+            for (neighbor in neighbors) {
+                if (_uiState.value.reflowPages.containsKey(neighbor)) continue
+                launch {
+                    val neighborContent = extractor.extractReflowPage(neighbor)
+                    _uiState.update { state ->
+                        val updatedMap = pruneNeighborCache(
+                            current = state.reflowPages + (neighbor to neighborContent),
+                            centerPage = state.currentPage
+                        )
+                        state.copy(reflowPages = updatedMap)
+                    }
+                }
             }
         }
+    }
+
+    private fun pruneNeighborCache(
+        current: Map<Int, ReflowPageContent>,
+        centerPage: Int
+    ): Map<Int, ReflowPageContent> {
+        if (current.size <= 7) return current
+        return current.filterKeys { kotlin.math.abs(it - centerPage) <= 3 }
     }
 
     private fun scheduleSave() {
@@ -480,6 +521,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                 uriString = "",
                 pageCount = 0,
                 reflowContent = null,
+                reflowPages = emptyMap(),
                 tocEntries = emptyList(),
                 searchMatches = emptyList(),
                 searchQuery = "",

@@ -23,12 +23,14 @@ enum class ReaderViewMode(val id: String) {
 }
 
 enum class ClassicScrollMode(val id: String, val label: String) {
-    CONTINUOUS("continuous", "Continuo"),
-    SINGLE_PAGE("single_page", "Página a página");
+    CONTINUOUS("continuous", "Deslizar hacia abajo"),
+    BOOK_FLIP("book_flip", "Hojear como libro");
 
     companion object {
-        fun fromId(id: String?): ClassicScrollMode =
-            entries.firstOrNull { it.id == id } ?: CONTINUOUS
+        fun fromId(id: String?): ClassicScrollMode = when (id) {
+            "book_flip", "single_page" -> BOOK_FLIP
+            else -> CONTINUOUS
+        }
     }
 }
 

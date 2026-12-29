@@ -258,6 +258,7 @@ private fun DulosPdfRoot(
                 onThemeSelected = readerViewModel::setTheme,
                 onBrightnessChange = readerViewModel::setLocalBrightness,
                 onClassicScrollModeChange = readerViewModel::setClassicScrollMode,
+                onToggleClassicScrollMode = readerViewModel::toggleClassicScrollMode,
                 onToggleBookmark = readerViewModel::toggleBookmarkForCurrentPage,
                 onLoadToc = readerViewModel::loadTocIfNeeded,
                 onSearchQueryChange = readerViewModel::searchInDocument,

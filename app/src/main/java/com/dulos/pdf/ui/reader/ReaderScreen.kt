@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.rounded.FitScreen
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -99,6 +101,7 @@ fun ReaderScreen(
     onThemeSelected: (ReadingTheme) -> Unit,
     onBrightnessChange: (Float?) -> Unit,
     onClassicScrollModeChange: (ClassicScrollMode) -> Unit,
+    onToggleClassicScrollMode: () -> Unit,
     onToggleBookmark: () -> Unit,
     onLoadToc: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
@@ -260,7 +263,10 @@ fun ReaderScreen(
                             ReflowReaderView(
                                 pageIndex = state.currentPage,
                                 pageCount = state.pageCount,
+                                pageJumpToken = state.pageJumpToken,
+                                scrollMode = state.classicScrollMode,
                                 content = state.reflowContent,
+                                reflowPages = state.reflowPages,
                                 isLoading = state.isReflowLoading,
                                 isFullscreen = state.isFullscreen,
                                 pageFitMode = state.pageFitMode,
@@ -271,6 +277,7 @@ fun ReaderScreen(
                                 textAlignment = state.textAlignment,
                                 searchQuery = state.searchQuery,
                                 ocrEngineName = state.ocrEngineName,
+                                onVisiblePageChanged = onVisiblePageChanged,
                                 onToggleFullscreen = onToggleFullscreen,
                                 onPreviousPage = { onJumpToPage(state.currentPage - 1) },
                                 onNextPage = { onJumpToPage(state.currentPage + 1) },
@@ -310,12 +317,22 @@ fun ReaderScreen(
                     currentPage = state.currentPage,
                     pageCount = state.pageCount,
                     viewMode = state.viewMode,
+                    scrollMode = state.classicScrollMode,
                     pageFitMode = state.pageFitMode,
                     fontSizeSp = state.fontSizeSp,
                     isBookmarked = state.bookmarks.contains(state.currentPage),
                     hasActiveSearch = state.searchQuery.isNotBlank(),
                     onDecreaseFont = onDecreaseFont,
                     onIncreaseFont = onIncreaseFont,
+                    onToggleScrollMode = {
+                        onToggleClassicScrollMode()
+                        val msg = if (state.classicScrollMode == ClassicScrollMode.CONTINUOUS) {
+                            "Modo Hojear como libro: desliza de lado a lado para pasar las hojas"
+                        } else {
+                            "Modo Deslizar hacia abajo activado"
+                        }
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    },
                     onTogglePageFitMode = {
                         onTogglePageFitMode()
                         val nextMsg = if (state.pageFitMode == PageFitMode.FIT_SCREEN) {
@@ -496,12 +513,14 @@ private fun ReaderBottomBar(
     currentPage: Int,
     pageCount: Int,
     viewMode: ReaderViewMode,
+    scrollMode: ClassicScrollMode,
     pageFitMode: PageFitMode,
     fontSizeSp: Float,
     isBookmarked: Boolean,
     hasActiveSearch: Boolean,
     onDecreaseFont: () -> Unit,
     onIncreaseFont: () -> Unit,
+    onToggleScrollMode: () -> Unit,
     onTogglePageFitMode: () -> Unit,
     onJumpPageClick: () -> Unit,
     onSliderPageChange: (Int) -> Unit,
@@ -512,6 +531,7 @@ private fun ReaderBottomBar(
 ) {
     val extra = LocalDulosColors.current
     val showingEdges = pageFitMode == PageFitMode.SHOW_EDGES
+    val isBookFlip = scrollMode == ClassicScrollMode.BOOK_FLIP
 
     Surface(
         color = extra.toolbarSurface,
@@ -535,7 +555,7 @@ private fun ReaderBottomBar(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Surface(
                             color = extra.accentContainer,
@@ -547,7 +567,7 @@ private fun ReaderBottomBar(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 color = extra.onAccentContainer,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
                         }
                         Text(
@@ -566,35 +586,67 @@ private fun ReaderBottomBar(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 color = extra.onAccentContainer,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
                         }
                     }
 
-                    // One-tap toggle between "Ajustar a pantalla" and "Mostrar bordes"
-                    Surface(
-                        onClick = onTogglePageFitMode,
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (showingEdges) extra.accentContainer else extra.paperBackground,
-                        border = BorderStroke(1.dp, if (showingEdges) extra.accent else extra.subtleBorder)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        // One-tap toggle: Deslizar vs Hojear como libro
+                        Surface(
+                            onClick = onToggleScrollMode,
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isBookFlip) extra.accentContainer else extra.paperBackground,
+                            border = BorderStroke(1.dp, if (isBookFlip) extra.accent else extra.subtleBorder)
                         ) {
-                            Icon(
-                                imageVector = if (showingEdges) Icons.Rounded.AspectRatio else Icons.Rounded.FitScreen,
-                                contentDescription = null,
-                                tint = if (showingEdges) extra.onAccentContainer else extra.readerText,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = if (showingEdges) "Bordes visibles" else "Ajustado",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (showingEdges) extra.onAccentContainer else extra.readerText
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isBookFlip) Icons.AutoMirrored.Rounded.MenuBook else Icons.Rounded.SwapVert,
+                                    contentDescription = null,
+                                    tint = if (isBookFlip) extra.onAccentContainer else extra.readerText,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = if (isBookFlip) "Libro" else "Deslizar",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isBookFlip) extra.onAccentContainer else extra.readerText
+                                )
+                            }
+                        }
+
+                        // One-tap toggle: Ajustado vs Bordes visibles
+                        Surface(
+                            onClick = onTogglePageFitMode,
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (showingEdges) extra.accentContainer else extra.paperBackground,
+                            border = BorderStroke(1.dp, if (showingEdges) extra.accent else extra.subtleBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (showingEdges) Icons.Rounded.AspectRatio else Icons.Rounded.FitScreen,
+                                    contentDescription = null,
+                                    tint = if (showingEdges) extra.onAccentContainer else extra.readerText,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = if (showingEdges) "Bordes" else "Ajustado",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (showingEdges) extra.onAccentContainer else extra.readerText
+                                )
+                            }
                         }
                     }
                 }
@@ -636,7 +688,7 @@ private fun ReaderBottomBar(
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = extra.readerText,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
                     )
                 }
 
@@ -645,6 +697,13 @@ private fun ReaderBottomBar(
                     horizontalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     if (viewMode == ReaderViewMode.CLASSIC) {
+                        IconButton(onClick = onToggleScrollMode) {
+                            Icon(
+                                imageVector = if (isBookFlip) Icons.AutoMirrored.Rounded.MenuBook else Icons.Rounded.SwapVert,
+                                contentDescription = if (isBookFlip) "Modo Hojear como libro" else "Modo Deslizar hacia abajo",
+                                tint = if (isBookFlip) extra.accent else extra.readerText
+                            )
+                        }
                         IconButton(onClick = onTogglePageFitMode) {
                             Icon(
                                 imageVector = if (showingEdges) Icons.Rounded.AspectRatio else Icons.Rounded.FitScreen,

@@ -60,10 +60,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view v1.1.0 >/dev/null 2>&1; then
-            gh release upload v1.1.0 dist/DulosPDF.apk --clobber
+          if gh release view v1.2.0 >/dev/null 2>&1; then
+            gh release upload v1.2.0 dist/DulosPDF.apk --clobber
           else
-            gh release create v1.1.0 dist/DulosPDF.apk \
-              --title "Dulos PDF v1.1.0" \
-              --notes "Actualización v1.1.0 de Dulos PDF: presentación consistente sin solapamiento de barras, verdadero modo Pantalla completa (solo texto sin barras) y selector Ajustar a pantalla / Mostrar bordes con desplazamiento horizontal para ver tablas y bordes completos. Diseñado por Gerardo Velázquez 2026."
+            gh release create v1.2.0 dist/DulosPDF.apk \
+              --title "Dulos PDF v1.2.0" \
+              --notes "Actualización v1.2.0 de Dulos PDF: nuevo modo Hojear como libro con efecto 3D de vuelta de página y sombra de lomo (disponible tanto en Vista Clásica como en Modo Lectura / Reflujo), alternable en 1 toque con Deslizar hacia abajo. Diseñado por Gerardo Velázquez 2026."
           fi

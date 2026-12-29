@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatAlignLeft
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.BrightnessAuto
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FitScreen
 import androidx.compose.material.icons.rounded.FormatAlignJustify
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -129,6 +131,46 @@ fun TypographySettingsSheet(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Pantalla completa (solo texto, sin barras)")
                 }
+
+                Text(
+                    text = "Forma de pasar páginas",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = extra.readerSecondaryText
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = state.classicScrollMode == ClassicScrollMode.CONTINUOUS,
+                        onClick = { onClassicScrollModeChange(ClassicScrollMode.CONTINUOUS) },
+                        label = { Text("Deslizar abajo") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.SwapVert, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = state.classicScrollMode == ClassicScrollMode.BOOK_FLIP,
+                        onClick = { onClassicScrollModeChange(ClassicScrollMode.BOOK_FLIP) },
+                        label = { Text("Hojear libro") },
+                        leadingIcon = {
+                            Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Text(
+                    text = if (state.classicScrollMode == ClassicScrollMode.BOOK_FLIP) {
+                        "Desliza de lado a lado (o toca los bordes) para pasar las hojas con efecto de libro."
+                    } else {
+                        "Desliza hacia abajo de forma continua para leer."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = extra.readerSecondaryText
+                )
 
                 Text(
                     text = "Bordes y contenido ancho",
@@ -451,26 +493,6 @@ fun TypographySettingsSheet(
                         activeTrackColor = extra.accent
                     )
                 )
-            }
-
-            HorizontalDivider(color = extra.subtleBorder)
-
-            // 6. Classic View Scroll Mode (Continuous vs Page-by-page)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Desplazamiento en Vista Clásica",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = extra.readerSecondaryText
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ClassicScrollMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = state.classicScrollMode == mode,
-                            onClick = { onClassicScrollModeChange(mode) },
-                            label = { Text(mode.label) }
-                        )
-                    }
-                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))

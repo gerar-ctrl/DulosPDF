@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -47,7 +49,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -57,8 +61,10 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dulos.pdf.model.ClassicScrollMode
 import com.dulos.pdf.model.PageFitMode
 import com.dulos.pdf.model.ReflowBlock
 import com.dulos.pdf.model.ReflowBlockType
@@ -66,20 +72,26 @@ import com.dulos.pdf.model.ReflowPageContent
 import com.dulos.pdf.model.TextAlignmentMode
 import com.dulos.pdf.ui.theme.LocalDulosColors
 import com.dulos.pdf.ui.theme.ReadingFonts
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 /**
  * Consistent, clean offline Reflow Reading Mode.
+ * - Supports BOTH "Deslizar hacia abajo" (vertical scroll) AND "Hojear como libro"
+ *   (HorizontalPager with realistic 3D page-turn animation + prefetched adjacent pages).
  * - Supports "Pantalla completa / Solo texto" (tap once anywhere on text to toggle bars).
  * - Supports "Ajustar a pantalla" (zero horizontal scroll) AND "Mostrar bordes"
- *   (full-width sheet with visible borders and horizontal scroll so wide content/tables never clip).
+ *   (full-width sheet with visible borders and horizontal scroll so wide tables never clip).
  * - Long-press any paragraph to copy or share it directly to Gemini, Notes, etc.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ReflowReaderView(
     pageIndex: Int,
     pageCount: Int,
+    pageJumpToken: Long,
+    scrollMode: ClassicScrollMode,
     content: ReflowPageContent?,
+    reflowPages: Map<Int, ReflowPageContent>,
     isLoading: Boolean,
     isFullscreen: Boolean,
     pageFitMode: PageFitMode,
@@ -90,6 +102,7 @@ fun ReflowReaderView(
     textAlignment: TextAlignmentMode,
     searchQuery: String,
     ocrEngineName: String,
+    onVisiblePageChanged: (Int) -> Unit,
     onToggleFullscreen: () -> Unit,
     onPreviousPage: () -> Unit,
     onNextPage: () -> Unit,
@@ -101,19 +114,12 @@ fun ReflowReaderView(
 ) {
     val extra = LocalDulosColors.current
     val fontOption = remember(fontId) { ReadingFonts.findById(fontId) }
-    val listState = rememberLazyListState()
-    val horizontalScrollState = rememberScrollState()
-    var focusedBlockId by remember(pageIndex) { mutableStateOf<Int?>(null) }
-
-    LaunchedEffect(pageIndex) {
-        listState.scrollToItem(0)
-        horizontalScrollState.scrollTo(0)
-    }
+    val coroutineScope = rememberCoroutineScope()
 
     val containerModifier = modifier
         .fillMaxSize()
         .background(
-            if (pageFitMode == PageFitMode.SHOW_EDGES && !isFullscreen) {
+            if (scrollMode == ClassicScrollMode.BOOK_FLIP || (pageFitMode == PageFitMode.SHOW_EDGES && !isFullscreen)) {
                 if (extra.isDark) Color(0xFF0A0A0D) else Color(0xFFE7E3DA)
             } else {
                 extra.paperBackground
@@ -125,177 +131,322 @@ fun ReflowReaderView(
         val viewportWidth = maxWidth
         val showEdgesCanvasWidth = (viewportWidth * 1.48f).coerceAtLeast(540.dp)
 
-        when {
-            isLoading -> {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        CircularProgressIndicator(color = extra.accent)
-                        Text(
-                            text = "Adaptando página ${pageIndex + 1} al Modo Lectura…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = extra.readerSecondaryText
-                        )
-                    }
+        if (scrollMode == ClassicScrollMode.BOOK_FLIP && pageCount > 0) {
+            // True Book-Flip mode ("Hojear como libro") with 3D spine page-turn!
+            val pagerState = rememberPagerState(
+                initialPage = pageIndex.coerceIn(0, (pageCount - 1).coerceAtLeast(0)),
+                pageCount = { pageCount }
+            )
+
+            LaunchedEffect(pageJumpToken, scrollMode) {
+                val target = pageIndex.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+                if (pagerState.currentPage != target) {
+                    pagerState.scrollToPage(target)
                 }
             }
 
-            content == null || content.isLikelyScanned -> {
-                ScannedPageFallbackCard(
-                    pageIndex = pageIndex,
-                    pageCount = pageCount,
-                    ocrEngineName = ocrEngineName,
-                    onOpenScannedZoom = onOpenScannedZoom,
-                    onReturnToClassic = onReturnToClassic,
-                    onPreviousPage = onPreviousPage,
-                    onNextPage = onNextPage
-                )
+            LaunchedEffect(pagerState) {
+                snapshotFlow { pagerState.currentPage }
+                    .distinctUntilChanged()
+                    .collect { idx ->
+                        if (idx in 0 until pageCount) {
+                            onVisiblePageChanged(idx)
+                        }
+                    }
             }
 
-            else -> {
-                val blockSpacing = (fontSizeSp * 0.62f).coerceIn(10f, 22f).dp
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                beyondViewportPageCount = 1,
+                userScrollEnabled = pageFitMode == PageFitMode.FIT_SCREEN
+            ) { pagerPage ->
+                val pageContent = reflowPages[pagerPage] ?: if (pagerPage == pageIndex) content else null
+                val pageIsLoading = pageContent == null && (pagerPage == pageIndex && isLoading || !reflowPages.containsKey(pagerPage))
 
-                if (pageFitMode == PageFitMode.SHOW_EDGES) {
-                    // Wide sheet mode: shows visible document borders and lets user pan horizontally
-                    // to inspect wide tables, margins, and edges that do not fit on the phone screen.
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .horizontalScroll(horizontalScrollState)
-                            .padding(horizontal = 12.dp, vertical = if (isFullscreen) 12.dp else 10.dp)
+                Surface(
+                    color = extra.paperBackground,
+                    shape = RoundedCornerShape(if (isFullscreen) 0.dp else 4.dp),
+                    border = if (isFullscreen) null else BorderStroke(1.dp, extra.subtleBorder),
+                    shadowElevation = if (isFullscreen) 0.dp else 2.dp,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(
+                            horizontal = if (isFullscreen) 0.dp else 6.dp,
+                            vertical = if (isFullscreen) 0.dp else 6.dp
+                        )
+                        .bookPageFlipTransition(pagerState, pagerPage)
+                ) {
+                    ReflowSinglePageBody(
+                        pageIndex = pagerPage,
+                        pageCount = pageCount,
+                        content = pageContent,
+                        isLoading = pageIsLoading,
+                        isFullscreen = isFullscreen,
+                        isBookFlipMode = true,
+                        pageFitMode = pageFitMode,
+                        showEdgesCanvasWidth = showEdgesCanvasWidth,
+                        fontFamily = fontOption.fontFamily,
+                        fontSizeSp = fontSizeSp,
+                        lineHeightMultiplier = lineHeightMultiplier,
+                        marginDp = marginDp,
+                        textAlignment = textAlignment,
+                        searchQuery = searchQuery,
+                        ocrEngineName = ocrEngineName,
+                        onToggleFullscreen = onToggleFullscreen,
+                        onPreviousPage = {
+                            if (pagerPage > 0) {
+                                coroutineScope.launch { pagerState.animateScrollToPage(pagerPage - 1) }
+                            }
+                        },
+                        onNextPage = {
+                            if (pagerPage < pageCount - 1) {
+                                coroutineScope.launch { pagerState.animateScrollToPage(pagerPage + 1) }
+                            }
+                        },
+                        onOpenScannedZoom = onOpenScannedZoom,
+                        onReturnToClassic = onReturnToClassic,
+                        onCopyText = onCopyText,
+                        onShareText = onShareText
+                    )
+                }
+            }
+        } else {
+            // Vertical reading mode ("Deslizar hacia abajo")
+            ReflowSinglePageBody(
+                pageIndex = pageIndex,
+                pageCount = pageCount,
+                content = content,
+                isLoading = isLoading,
+                isFullscreen = isFullscreen,
+                isBookFlipMode = false,
+                pageFitMode = pageFitMode,
+                showEdgesCanvasWidth = showEdgesCanvasWidth,
+                fontFamily = fontOption.fontFamily,
+                fontSizeSp = fontSizeSp,
+                lineHeightMultiplier = lineHeightMultiplier,
+                marginDp = marginDp,
+                textAlignment = textAlignment,
+                searchQuery = searchQuery,
+                ocrEngineName = ocrEngineName,
+                onToggleFullscreen = onToggleFullscreen,
+                onPreviousPage = onPreviousPage,
+                onNextPage = onNextPage,
+                onOpenScannedZoom = onOpenScannedZoom,
+                onReturnToClassic = onReturnToClassic,
+                onCopyText = onCopyText,
+                onShareText = onShareText
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReflowSinglePageBody(
+    pageIndex: Int,
+    pageCount: Int,
+    content: ReflowPageContent?,
+    isLoading: Boolean,
+    isFullscreen: Boolean,
+    isBookFlipMode: Boolean,
+    pageFitMode: PageFitMode,
+    showEdgesCanvasWidth: Dp,
+    fontFamily: FontFamily,
+    fontSizeSp: Float,
+    lineHeightMultiplier: Float,
+    marginDp: Int,
+    textAlignment: TextAlignmentMode,
+    searchQuery: String,
+    ocrEngineName: String,
+    onToggleFullscreen: () -> Unit,
+    onPreviousPage: () -> Unit,
+    onNextPage: () -> Unit,
+    onOpenScannedZoom: () -> Unit,
+    onReturnToClassic: () -> Unit,
+    onCopyText: (String) -> Unit,
+    onShareText: (String) -> Unit
+) {
+    val extra = LocalDulosColors.current
+    val listState = rememberLazyListState()
+    val horizontalScrollState = rememberScrollState()
+    var focusedBlockId by remember(pageIndex) { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(pageIndex) {
+        listState.scrollToItem(0)
+        horizontalScrollState.scrollTo(0)
+    }
+
+    when {
+        isLoading -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(extra.paperBackground),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(color = extra.accent)
+                    Text(
+                        text = "Cargando página ${pageIndex + 1}…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = extra.readerSecondaryText
+                    )
+                }
+            }
+        }
+
+        content == null || content.isLikelyScanned -> {
+            ScannedPageFallbackCard(
+                pageIndex = pageIndex,
+                pageCount = pageCount,
+                ocrEngineName = ocrEngineName,
+                onOpenScannedZoom = onOpenScannedZoom,
+                onReturnToClassic = onReturnToClassic,
+                onPreviousPage = onPreviousPage,
+                onNextPage = onNextPage
+            )
+        }
+
+        else -> {
+            val blockSpacing = (fontSizeSp * 0.62f).coerceIn(10f, 22f).dp
+
+            if (pageFitMode == PageFitMode.SHOW_EDGES) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .horizontalScroll(horizontalScrollState)
+                        .padding(horizontal = 10.dp, vertical = if (isFullscreen) 10.dp else 8.dp)
+                ) {
+                    Surface(
+                        color = extra.paperBackground,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.2.dp, extra.subtleBorder),
+                        shadowElevation = if (isFullscreen || isBookFlipMode) 0.dp else 2.dp,
+                        modifier = Modifier.width(showEdgesCanvasWidth)
                     ) {
-                        Surface(
-                            color = extra.paperBackground,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.2.dp, extra.subtleBorder),
-                            shadowElevation = if (isFullscreen) 0.dp else 2.dp,
-                            modifier = Modifier.width(showEdgesCanvasWidth)
-                        ) {
-                            SelectionContainer {
-                                LazyColumn(
-                                    state = listState,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(
-                                        top = 22.dp,
-                                        bottom = 28.dp,
-                                        start = marginDp.dp,
-                                        end = marginDp.dp
-                                    ),
-                                    verticalArrangement = Arrangement.spacedBy(blockSpacing)
-                                ) {
-                                    items(
-                                        items = content.blocks,
-                                        key = { "edge_p${pageIndex}_b${it.id}" }
-                                    ) { block ->
-                                        val isSelected = focusedBlockId == block.id
-                                        ReflowTextBlockItem(
-                                            block = block,
-                                            fontFamily = fontOption.fontFamily,
-                                            fontSizeSp = fontSizeSp,
-                                            lineHeightMultiplier = lineHeightMultiplier,
-                                            textAlignment = textAlignment,
-                                            searchQuery = searchQuery,
-                                            showEdgesMode = true,
-                                            showQuickActions = isSelected,
-                                            onSingleTap = {
-                                                if (focusedBlockId != null) {
-                                                    focusedBlockId = null
-                                                } else {
-                                                    onToggleFullscreen()
-                                                }
-                                            },
-                                            onLongPress = {
-                                                focusedBlockId = if (isSelected) null else block.id
-                                            },
-                                            onCopyParagraph = {
-                                                onCopyText(block.text)
+                        SelectionContainer {
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    top = 20.dp,
+                                    bottom = 24.dp,
+                                    start = marginDp.dp,
+                                    end = marginDp.dp
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(blockSpacing)
+                            ) {
+                                items(
+                                    items = content.blocks,
+                                    key = { "edge_p${pageIndex}_b${it.id}" }
+                                ) { block ->
+                                    val isSelected = focusedBlockId == block.id
+                                    ReflowTextBlockItem(
+                                        block = block,
+                                        fontFamily = fontFamily,
+                                        fontSizeSp = fontSizeSp,
+                                        lineHeightMultiplier = lineHeightMultiplier,
+                                        textAlignment = textAlignment,
+                                        searchQuery = searchQuery,
+                                        showEdgesMode = true,
+                                        showQuickActions = isSelected,
+                                        onSingleTap = {
+                                            if (focusedBlockId != null) {
                                                 focusedBlockId = null
-                                            },
-                                            onShareParagraph = {
-                                                onShareText(block.text)
-                                                focusedBlockId = null
+                                            } else {
+                                                onToggleFullscreen()
                                             }
-                                        )
-                                    }
+                                        },
+                                        onLongPress = {
+                                            focusedBlockId = if (isSelected) null else block.id
+                                        },
+                                        onCopyParagraph = {
+                                            onCopyText(block.text)
+                                            focusedBlockId = null
+                                        },
+                                        onShareParagraph = {
+                                            onShareText(block.text)
+                                            focusedBlockId = null
+                                        }
+                                    )
+                                }
 
-                                    item(key = "edge_page_nav_footer") {
-                                        ReflowPageFooter(
-                                            pageIndex = pageIndex,
-                                            pageCount = pageCount,
-                                            minimal = isFullscreen,
-                                            onPreviousPage = onPreviousPage,
-                                            onNextPage = onNextPage
-                                        )
-                                    }
+                                item(key = "edge_footer_$pageIndex") {
+                                    ReflowPageFooter(
+                                        pageIndex = pageIndex,
+                                        pageCount = pageCount,
+                                        minimal = isFullscreen || isBookFlipMode,
+                                        isBookFlipMode = isBookFlipMode,
+                                        onPreviousPage = onPreviousPage,
+                                        onNextPage = onNextPage
+                                    )
                                 }
                             }
                         }
                     }
-                } else {
-                    // Clean Fit-to-Screen mode (zero horizontal scroll; pure text in fullscreen)
-                    SelectionContainer {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(extra.paperBackground),
-                            contentPadding = PaddingValues(
-                                top = if (isFullscreen) 18.dp else 16.dp,
-                                bottom = if (isFullscreen) 24.dp else 24.dp,
-                                start = marginDp.dp,
-                                end = marginDp.dp
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(blockSpacing)
-                        ) {
-                            items(
-                                items = content.blocks,
-                                key = { "fit_p${pageIndex}_b${it.id}" }
-                            ) { block ->
-                                val isSelected = focusedBlockId == block.id
-                                ReflowTextBlockItem(
-                                    block = block,
-                                    fontFamily = fontOption.fontFamily,
-                                    fontSizeSp = fontSizeSp,
-                                    lineHeightMultiplier = lineHeightMultiplier,
-                                    textAlignment = textAlignment,
-                                    searchQuery = searchQuery,
-                                    showEdgesMode = false,
-                                    showQuickActions = isSelected,
-                                    onSingleTap = {
-                                        if (focusedBlockId != null) {
-                                            focusedBlockId = null
-                                        } else {
-                                            onToggleFullscreen()
-                                        }
-                                    },
-                                    onLongPress = {
-                                        focusedBlockId = if (isSelected) null else block.id
-                                    },
-                                    onCopyParagraph = {
-                                        onCopyText(block.text)
+                }
+            } else {
+                SelectionContainer {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(extra.paperBackground),
+                        contentPadding = PaddingValues(
+                            top = if (isFullscreen) 18.dp else 16.dp,
+                            bottom = 24.dp,
+                            start = marginDp.dp,
+                            end = marginDp.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(blockSpacing)
+                    ) {
+                        items(
+                            items = content.blocks,
+                            key = { "fit_p${pageIndex}_b${it.id}" }
+                        ) { block ->
+                            val isSelected = focusedBlockId == block.id
+                            ReflowTextBlockItem(
+                                block = block,
+                                fontFamily = fontFamily,
+                                fontSizeSp = fontSizeSp,
+                                lineHeightMultiplier = lineHeightMultiplier,
+                                textAlignment = textAlignment,
+                                searchQuery = searchQuery,
+                                showEdgesMode = false,
+                                showQuickActions = isSelected,
+                                onSingleTap = {
+                                    if (focusedBlockId != null) {
                                         focusedBlockId = null
-                                    },
-                                    onShareParagraph = {
-                                        onShareText(block.text)
-                                        focusedBlockId = null
+                                    } else {
+                                        onToggleFullscreen()
                                     }
-                                )
-                            }
+                                },
+                                onLongPress = {
+                                    focusedBlockId = if (isSelected) null else block.id
+                                },
+                                onCopyParagraph = {
+                                    onCopyText(block.text)
+                                    focusedBlockId = null
+                                },
+                                onShareParagraph = {
+                                    onShareText(block.text)
+                                    focusedBlockId = null
+                                }
+                            )
+                        }
 
-                            item(key = "fit_page_nav_footer") {
-                                ReflowPageFooter(
-                                    pageIndex = pageIndex,
-                                    pageCount = pageCount,
-                                    minimal = isFullscreen,
-                                    onPreviousPage = onPreviousPage,
-                                    onNextPage = onNextPage
-                                )
-                            }
+                        item(key = "fit_footer_$pageIndex") {
+                            ReflowPageFooter(
+                                pageIndex = pageIndex,
+                                pageCount = pageCount,
+                                minimal = isFullscreen || isBookFlipMode,
+                                isBookFlipMode = isBookFlipMode,
+                                onPreviousPage = onPreviousPage,
+                                onNextPage = onNextPage
+                            )
                         }
                     }
                 }
@@ -309,6 +460,7 @@ private fun ReflowPageFooter(
     pageIndex: Int,
     pageCount: Int,
     minimal: Boolean,
+    isBookFlipMode: Boolean,
     onPreviousPage: () -> Unit,
     onNextPage: () -> Unit
 ) {
@@ -324,7 +476,7 @@ private fun ReflowPageFooter(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = onPreviousPage, enabled = pageIndex > 0) {
-                    Text("← Anterior")
+                    Text(if (isBookFlipMode) "‹ Hoja ant." else "← Anterior")
                 }
                 Text(
                     text = "${pageIndex + 1} / $pageCount",
@@ -332,7 +484,7 @@ private fun ReflowPageFooter(
                     color = extra.readerSecondaryText
                 )
                 TextButton(onClick = onNextPage, enabled = pageIndex < pageCount - 1) {
-                    Text("Siguiente →")
+                    Text(if (isBookFlipMode) "Hoja sig. ›" else "Siguiente →")
                 }
             }
         } else {
@@ -563,6 +715,7 @@ private fun ScannedPageFallbackCard(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(extra.paperBackground)
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
