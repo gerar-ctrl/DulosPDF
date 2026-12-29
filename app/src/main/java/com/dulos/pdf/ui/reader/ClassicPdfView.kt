@@ -25,6 +25,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -80,6 +82,7 @@ fun ClassicPdfView(
     readingTheme: ReadingTheme,
     onVisiblePageChanged: (Int) -> Unit,
     onToggleFullscreen: () -> Unit,
+    onLongPressPage: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val extra = LocalDulosColors.current
@@ -104,6 +107,7 @@ fun ClassicPdfView(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
+            .clipToBounds()
             .background(classicBackdropColor(readingTheme))
             .pointerInput(scrollMode, pageFitMode, pageCount) {
                 detectTapGestures(
@@ -130,6 +134,9 @@ fun ClassicPdfView(
                         } else {
                             onToggleFullscreen()
                         }
+                    },
+                    onLongPress = {
+                        onLongPressPage()
                     },
                     onDoubleTap = { tapOffset ->
                         if (zoomScale > 1.05f) {
@@ -292,7 +299,7 @@ fun ClassicPdfView(
 
             HorizontalPager(
                 state = pagerState,
-                modifier = transformModifier,
+                modifier = transformModifier.clipToBounds(),
                 beyondViewportPageCount = 1,
                 userScrollEnabled = zoomScale <= 1.05f && pageFitMode == PageFitMode.FIT_SCREEN
             ) { pageIndex ->
@@ -302,8 +309,11 @@ fun ClassicPdfView(
                     .background(classicBackdropColor(readingTheme))
 
                 if (pageFitMode == PageFitMode.SHOW_EDGES) {
+                    val verticalScrollState = rememberScrollState()
                     Box(
-                        modifier = leafModifier.horizontalScroll(horizontalScrollState),
+                        modifier = leafModifier
+                            .horizontalScroll(horizontalScrollState)
+                            .verticalScroll(verticalScrollState),
                         contentAlignment = Alignment.CenterStart
                     ) {
                         Box(
@@ -319,13 +329,14 @@ fun ClassicPdfView(
                                 renderWidthPx = renderWidthPx,
                                 colorFilter = pageColorFilter,
                                 showVisibleBorder = true,
-                                showPageBadge = !isFullscreen
+                                showPageBadge = !isFullscreen,
+                                fitWithinBounds = false
                             )
                         }
                     }
                 } else {
                     Box(
-                        modifier = leafModifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                        modifier = leafModifier.padding(horizontal = 10.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         PdfPageCard(
@@ -335,7 +346,8 @@ fun ClassicPdfView(
                             renderWidthPx = renderWidthPx,
                             colorFilter = pageColorFilter,
                             showVisibleBorder = false,
-                            showPageBadge = !isFullscreen
+                            showPageBadge = !isFullscreen,
+                            fitWithinBounds = true
                         )
                     }
                 }
@@ -352,7 +364,8 @@ private fun PdfPageCard(
     renderWidthPx: Int,
     colorFilter: ColorFilter?,
     showVisibleBorder: Boolean,
-    showPageBadge: Boolean
+    showPageBadge: Boolean,
+    fitWithinBounds: Boolean = false
 ) {
     val extra = LocalDulosColors.current
     var aspectRatio by remember(pageIndex) { mutableFloatStateOf(0.707f) }
@@ -363,10 +376,19 @@ private fun PdfPageCard(
         bitmap = renderer.renderPage(pageIndex, renderWidthPx)
     }
 
-    Surface(
-        modifier = Modifier
+    val safeRatio = aspectRatio.coerceIn(0.45f, 1.85f)
+    val cardModifier = if (fitWithinBounds) {
+        // Fit strictly inside both available width AND height so Book Flip never overflows
+        // over the top toolbar or gets cut off behind the bottom bar.
+        Modifier.aspectRatio(safeRatio, matchHeightConstraintsFirst = false)
+    } else {
+        Modifier
             .fillMaxWidth()
-            .aspectRatio(aspectRatio.coerceIn(0.45f, 1.85f)),
+            .aspectRatio(safeRatio)
+    }
+
+    Surface(
+        modifier = cardModifier,
         shape = RoundedCornerShape(6.dp),
         color = extra.paperBackground,
         border = if (showVisibleBorder) BorderStroke(1.5.dp, extra.accent.copy(alpha = 0.45f)) else null,

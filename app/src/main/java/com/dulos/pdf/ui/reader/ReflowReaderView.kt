@@ -113,6 +113,7 @@ fun ReflowReaderView(
     onReturnToClassic: () -> Unit,
     onCopyText: (String) -> Unit,
     onShareText: (String) -> Unit,
+    onSelectPortion: (String) -> Unit,
     onAskGemini: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -212,6 +213,7 @@ fun ReflowReaderView(
                         onReturnToClassic = onReturnToClassic,
                         onCopyText = onCopyText,
                         onShareText = onShareText,
+                        onSelectPortion = onSelectPortion,
                         onAskGemini = onAskGemini
                     )
                 }
@@ -241,6 +243,7 @@ fun ReflowReaderView(
                 onReturnToClassic = onReturnToClassic,
                 onCopyText = onCopyText,
                 onShareText = onShareText,
+                onSelectPortion = onSelectPortion,
                 onAskGemini = onAskGemini
             )
         }
@@ -271,6 +274,7 @@ private fun ReflowSinglePageBody(
     onReturnToClassic: () -> Unit,
     onCopyText: (String) -> Unit,
     onShareText: (String) -> Unit,
+    onSelectPortion: (String) -> Unit,
     onAskGemini: (String) -> Unit
 ) {
     val extra = LocalDulosColors.current
@@ -378,6 +382,10 @@ private fun ReflowSinglePageBody(
                                             onShareText(block.text)
                                             focusedBlockId = null
                                         },
+                                        onSelectPortionParagraph = {
+                                            onSelectPortion(block.text)
+                                            focusedBlockId = null
+                                        },
                                         onAskGeminiParagraph = {
                                             onAskGemini(block.text)
                                             focusedBlockId = null
@@ -444,6 +452,10 @@ private fun ReflowSinglePageBody(
                                 },
                                 onShareParagraph = {
                                     onShareText(block.text)
+                                    focusedBlockId = null
+                                },
+                                onSelectPortionParagraph = {
+                                    onSelectPortion(block.text)
                                     focusedBlockId = null
                                 },
                                 onAskGeminiParagraph = {
@@ -562,6 +574,7 @@ private fun ReflowTextBlockItem(
     onLongPress: () -> Unit,
     onCopyParagraph: () -> Unit,
     onShareParagraph: () -> Unit,
+    onSelectPortionParagraph: () -> Unit,
     onAskGeminiParagraph: () -> Unit
 ) {
     val extra = LocalDulosColors.current
@@ -718,6 +731,15 @@ private fun ReflowTextBlockItem(
                         )
                     }
                 }
+                TextButton(onClick = onSelectPortionParagraph) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Seleccionar / WhatsApp")
+                }
                 TextButton(onClick = onCopyParagraph) {
                     Icon(
                         imageVector = Icons.Rounded.ContentCopy,
@@ -725,7 +747,7 @@ private fun ReflowTextBlockItem(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text("Copiar párrafo")
+                    Text("Copiar")
                 }
                 TextButton(onClick = onShareParagraph) {
                     Icon(

@@ -12,9 +12,11 @@
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
 
-    <!-- Visibilidad de paquetes para abrir Gemini (app o navegador) al consultar un párrafo -->
+    <!-- Visibilidad de paquetes para abrir Gemini y WhatsApp al compartir o consultar texto -->
     <queries>
         <package android:name="com.google.android.apps.bard" />
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
         <intent>
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="text/plain" />

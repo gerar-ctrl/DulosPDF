@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
@@ -63,12 +64,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.dulos.pdf.engine.PdfPageRenderer
 import com.dulos.pdf.model.ClassicScrollMode
 import com.dulos.pdf.model.PageFitMode
@@ -107,6 +110,7 @@ fun ReaderScreen(
     onToggleClassicScrollMode: () -> Unit,
     onToggleBookmark: () -> Unit,
     onLoadToc: () -> Unit,
+    onEnsurePageTextLoaded: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onSelectSearchMatch: (Int) -> Unit,
     onClearSearch: () -> Unit
@@ -118,6 +122,8 @@ fun ReaderScreen(
     var showJumpDialog by remember { mutableStateOf(false) }
     var showSearchSheet by remember { mutableStateOf(false) }
     var showTocSheet by remember { mutableStateOf(false) }
+    var showShareSelectSheet by remember { mutableStateOf(false) }
+    var initialShareText by remember { mutableStateOf<String?>(null) }
     var geminiParagraph by remember { mutableStateOf<String?>(null) }
 
     // Independent local reader brightness & true immersive fullscreen insets
@@ -129,6 +135,10 @@ fun ReaderScreen(
     BackHandler {
         when {
             geminiParagraph != null -> geminiParagraph = null
+            showShareSelectSheet -> {
+                showShareSelectSheet = false
+                initialShareText = null
+            }
             showTypographySheet -> showTypographySheet = false
             showSearchSheet -> showSearchSheet = false
             showTocSheet -> showTocSheet = false
@@ -156,8 +166,22 @@ fun ReaderScreen(
             }
             context.startActivity(Intent.createChooser(sendIntent, "Compartir texto desde Dulos PDF"))
         } else {
-            Toast.makeText(context, "Activa Modo Lectura para compartir el texto de esta página", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "No hay texto seleccionable en esta página", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    val shareToWhatsApp: (String) -> Unit = { text ->
+        shareTextToWhatsApp(
+            context = context,
+            documentTitle = Formatters.cleanPdfTitle(state.documentTitle),
+            text = text
+        )
+    }
+
+    val openShareSelectSheet: (String?) -> Unit = { preselected ->
+        initialShareText = preselected
+        onEnsurePageTextLoaded()
+        showShareSelectSheet = true
     }
 
     val sendToGemini: (String, String) -> Unit = { paragraph, instruction ->
@@ -181,6 +205,7 @@ fun ReaderScreen(
     ) {
         AnimatedVisibility(
             visible = showChrome,
+            modifier = Modifier.zIndex(2f),
             enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
             exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top)
         ) {
@@ -198,11 +223,12 @@ fun ReaderScreen(
             )
         }
 
-        // Main reading viewport — occupies 100% of remaining space with zero bar overlap
+        // Main reading viewport — strictly clipped to bounds so 3D book flip or zoom never overlaps toolbars
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .clipToBounds()
         ) {
             when {
                 state.isLoadingDocument -> {
@@ -270,6 +296,7 @@ fun ReaderScreen(
                                 readingTheme = state.themeMode,
                                 onVisiblePageChanged = onVisiblePageChanged,
                                 onToggleFullscreen = onToggleFullscreen,
+                                onLongPressPage = { openShareSelectSheet(null) },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -300,6 +327,7 @@ fun ReaderScreen(
                                 onReturnToClassic = onReturnToClassic,
                                 onCopyText = copyToClipboard,
                                 onShareText = shareText,
+                                onSelectPortion = { portion -> openShareSelectSheet(portion) },
                                 onAskGemini = { paragraph -> geminiParagraph = paragraph },
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -326,6 +354,7 @@ fun ReaderScreen(
         if (state.pageCount > 0 && state.errorMessage == null) {
             AnimatedVisibility(
                 visible = !state.isFullscreen,
+                modifier = Modifier.zIndex(2f),
                 enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
                 exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom)
             ) {
@@ -366,10 +395,8 @@ fun ReaderScreen(
                         showTocSheet = true
                     },
                     onToggleBookmark = onToggleBookmark,
-                    onShareCurrentPage = {
-                        val pageText = state.reflowContent?.rawText.orEmpty()
-                        shareText(pageText)
-                    }
+                    onAskGeminiCurrentPage = { openShareSelectSheet(null) },
+                    onShareCurrentPage = { openShareSelectSheet(null) }
                 )
             }
         }
@@ -424,6 +451,25 @@ fun ReaderScreen(
             onToggleCurrentBookmark = onToggleBookmark,
             onJumpToPage = onJumpToPage,
             onDismiss = { showTocSheet = false }
+        )
+    }
+
+    if (showShareSelectSheet) {
+        val pageContent = state.reflowPages[state.currentPage]
+            ?: state.reflowContent?.takeIf { it.pageIndex == state.currentPage }
+        ShareAndSelectTextSheet(
+            pageNumber = state.currentPage + 1,
+            content = pageContent,
+            isLoading = state.isReflowLoading,
+            initialSelectedText = initialShareText,
+            onDismiss = {
+                showShareSelectSheet = false
+                initialShareText = null
+            },
+            onCopyText = copyToClipboard,
+            onShareToWhatsApp = shareToWhatsApp,
+            onShareText = shareText,
+            onAskGemini = { selectedText -> geminiParagraph = selectedText }
         )
     }
 
@@ -555,6 +601,7 @@ private fun ReaderBottomBar(
     onSearchClick: () -> Unit,
     onTocClick: () -> Unit,
     onToggleBookmark: () -> Unit,
+    onAskGeminiCurrentPage: () -> Unit,
     onShareCurrentPage: () -> Unit
 ) {
     val extra = LocalDulosColors.current
@@ -700,7 +747,7 @@ private fun ReaderBottomBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -716,7 +763,7 @@ private fun ReaderBottomBar(
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = extra.readerText,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
                     )
                 }
 
@@ -724,15 +771,16 @@ private fun ReaderBottomBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
+                    val iconBtnMod = Modifier.size(38.dp)
                     if (viewMode == ReaderViewMode.CLASSIC) {
-                        IconButton(onClick = onToggleScrollMode) {
+                        IconButton(onClick = onToggleScrollMode, modifier = iconBtnMod) {
                             Icon(
                                 imageVector = if (isBookFlip) Icons.AutoMirrored.Rounded.MenuBook else Icons.Rounded.SwapVert,
                                 contentDescription = if (isBookFlip) "Modo Hojear como libro" else "Modo Deslizar hacia abajo",
                                 tint = if (isBookFlip) extra.accent else extra.readerText
                             )
                         }
-                        IconButton(onClick = onTogglePageFitMode) {
+                        IconButton(onClick = onTogglePageFitMode, modifier = iconBtnMod) {
                             Icon(
                                 imageVector = if (showingEdges) Icons.Rounded.AspectRatio else Icons.Rounded.FitScreen,
                                 contentDescription = if (showingEdges) "Mostrar bordes activo" else "Ajustar a pantalla",
@@ -740,31 +788,38 @@ private fun ReaderBottomBar(
                             )
                         }
                     }
-                    IconButton(onClick = onSearchClick) {
+                    IconButton(onClick = onSearchClick, modifier = iconBtnMod) {
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = "Buscar texto en el documento",
                             tint = if (hasActiveSearch) extra.accent else extra.readerText
                         )
                     }
-                    IconButton(onClick = onTocClick) {
+                    IconButton(onClick = onTocClick, modifier = iconBtnMod) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.FormatListBulleted,
                             contentDescription = "Índice y marcadores",
                             tint = extra.readerText
                         )
                     }
-                    IconButton(onClick = onToggleBookmark) {
+                    IconButton(onClick = onToggleBookmark, modifier = iconBtnMod) {
                         Icon(
                             imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                             contentDescription = "Marcar página actual",
                             tint = if (isBookmarked) extra.accent else extra.readerText
                         )
                     }
-                    IconButton(onClick = onShareCurrentPage) {
+                    IconButton(onClick = onAskGeminiCurrentPage, modifier = iconBtnMod) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "Explicar en Gemini (10+ ejemplos)",
+                            tint = extra.accent
+                        )
+                    }
+                    IconButton(onClick = onShareCurrentPage, modifier = iconBtnMod) {
                         Icon(
                             imageVector = Icons.Rounded.Share,
-                            contentDescription = "Compartir texto",
+                            contentDescription = "Seleccionar y compartir texto",
                             tint = extra.readerText
                         )
                     }
@@ -776,6 +831,42 @@ private fun ReaderBottomBar(
 
 private const val GEMINI_PACKAGE_NAME = "com.google.android.apps.bard"
 private const val GEMINI_WEB_URL = "https://gemini.google.com/app"
+private const val WHATSAPP_PACKAGE_NAME = "com.whatsapp"
+private const val WHATSAPP_BUSINESS_PACKAGE_NAME = "com.whatsapp.w4b"
+
+internal fun shareTextToWhatsApp(
+    context: Context,
+    documentTitle: String,
+    text: String
+) {
+    val clean = text.trim()
+    if (clean.isBlank()) {
+        Toast.makeText(context, "Selecciona primero una porción de texto", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val hostContext: Context = context.findActivity() ?: context
+    val pm = hostContext.packageManager
+
+    for (pkg in listOf(WHATSAPP_PACKAGE_NAME, WHATSAPP_BUSINESS_PACKAGE_NAME)) {
+        val waIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            setPackage(pkg)
+            putExtra(Intent.EXTRA_SUBJECT, documentTitle)
+            putExtra(Intent.EXTRA_TEXT, clean)
+        }
+        if (waIntent.resolveActivity(pm) != null) {
+            if (runCatching { hostContext.startActivity(waIntent) }.isSuccess) return
+        }
+    }
+
+    // Fallback to standard Android share sheet if WhatsApp is not installed
+    val fallback = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, documentTitle)
+        putExtra(Intent.EXTRA_TEXT, clean)
+    }
+    hostContext.startActivity(Intent.createChooser(fallback, "Compartir texto desde Dulos PDF"))
+}
 
 /**
  * Builds the full prompt (instruction + source context + paragraph), copies it to the clipboard
@@ -793,7 +884,7 @@ internal fun launchGeminiWithPrompt(
     val cleanParagraph = paragraph.trim()
     if (cleanParagraph.isBlank()) return
 
-    val cleanInstruction = instruction.trim().ifBlank { "Explica claramente el siguiente párrafo:" }
+    val cleanInstruction = instruction.trim().ifBlank { DEFAULT_GEMINI_TEN_EXAMPLES_PROMPT }
     val fullPrompt = buildString {
         append(cleanInstruction)
         if (documentTitle.isNotBlank()) {
@@ -836,7 +927,7 @@ internal fun launchGeminiWithPrompt(
         if (launched) {
             Toast.makeText(
                 context,
-                "Instrucción y párrafo copiados. Pégalos en Gemini (Atrás para volver a Dulos PDF).",
+                "Prompt y texto copiados. Pégalos en Gemini (Atrás para volver a Dulos PDF).",
                 Toast.LENGTH_LONG
             ).show()
             return
@@ -849,7 +940,7 @@ internal fun launchGeminiWithPrompt(
     if (openedWeb) {
         Toast.makeText(
             context,
-            "Instrucción y párrafo copiados. Pégalos en Gemini (Atrás para volver a Dulos PDF).",
+            "Prompt y texto copiados. Pégalos en Gemini (Atrás para volver a Dulos PDF).",
             Toast.LENGTH_LONG
         ).show()
     } else {

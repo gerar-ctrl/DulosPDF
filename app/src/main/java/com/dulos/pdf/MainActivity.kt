@@ -261,6 +261,7 @@ private fun DulosPdfRoot(
                 onToggleClassicScrollMode = readerViewModel::toggleClassicScrollMode,
                 onToggleBookmark = readerViewModel::toggleBookmarkForCurrentPage,
                 onLoadToc = readerViewModel::loadTocIfNeeded,
+                onEnsurePageTextLoaded = { readerViewModel.ensurePageTextLoaded() },
                 onSearchQueryChange = readerViewModel::searchInDocument,
                 onSelectSearchMatch = readerViewModel::selectSearchMatch,
                 onClearSearch = readerViewModel::clearSearch

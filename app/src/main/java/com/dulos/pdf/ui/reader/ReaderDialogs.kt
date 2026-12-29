@@ -24,12 +24,18 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +69,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.dulos.pdf.model.ReflowPageContent
 import com.dulos.pdf.model.SearchMatch
 import com.dulos.pdf.model.TocEntry
 import com.dulos.pdf.ui.theme.LocalDulosColors
@@ -478,6 +486,9 @@ fun TocAndBookmarksSheet(
     }
 }
 
+internal const val DEFAULT_GEMINI_TEN_EXAMPLES_PROMPT =
+    "Explica detalladamente y de forma clara el contenido del siguiente texto, dando como mínimo diez (10) ejemplos bien explicados para facilitar su comprensión:"
+
 private data class GeminiInstructionPreset(
     val label: String,
     val prompt: String
@@ -485,24 +496,24 @@ private data class GeminiInstructionPreset(
 
 private val GEMINI_PRESETS = listOf(
     GeminiInstructionPreset(
-        label = "Explicar",
-        prompt = "Explica claramente el siguiente párrafo:"
+        label = "Explicar (10+ ejemplos)",
+        prompt = DEFAULT_GEMINI_TEN_EXAMPLES_PROMPT
+    ),
+    GeminiInstructionPreset(
+        label = "Explicar breve",
+        prompt = "Explica claramente y con palabras sencillas el siguiente texto:"
     ),
     GeminiInstructionPreset(
         label = "Desarrollar",
-        prompt = "Desarrolla y profundiza las ideas del siguiente párrafo:"
+        prompt = "Desarrolla y profundiza las ideas del siguiente texto:"
     ),
     GeminiInstructionPreset(
         label = "Resumir",
-        prompt = "Resume en puntos clave el siguiente párrafo:"
-    ),
-    GeminiInstructionPreset(
-        label = "Ejemplos",
-        prompt = "Explica el siguiente párrafo con ejemplos prácticos:"
+        prompt = "Resume en puntos clave el siguiente texto:"
     ),
     GeminiInstructionPreset(
         label = "Traducir",
-        prompt = "Traduce al español y explica brevemente el siguiente párrafo:"
+        prompt = "Traduce al español y explica brevemente el siguiente texto:"
     )
 )
 
@@ -534,13 +545,20 @@ fun AskGeminiSheet(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Volver a la lectura",
+                        tint = extra.readerText
+                    )
+                }
                 Icon(
                     imageVector = Icons.Rounded.AutoAwesome,
                     contentDescription = null,
                     tint = extra.accent,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(24.dp)
                 )
                 Text(
                     text = "Consultar con Gemini",
@@ -560,14 +578,14 @@ fun AskGeminiSheet(
                     text = paragraph.trim(),
                     style = MaterialTheme.typography.bodySmall,
                     color = extra.readerSecondaryText,
-                    maxLines = 4,
+                    maxLines = 5,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(12.dp)
                 )
             }
 
             Text(
-                text = "Elige una instrucción rápida o escribe la tuya:",
+                text = "Elige una instrucción rápida o edita el prompt:",
                 style = MaterialTheme.typography.labelLarge,
                 color = extra.readerSecondaryText
             )
@@ -595,16 +613,16 @@ fun AskGeminiSheet(
                     instruction = value
                     selectedPresetIndex = GEMINI_PRESETS.indexOfFirst { it.prompt == value }
                 },
-                label = { Text("Instrucción para Gemini") },
-                placeholder = { Text("Ej: Explica este párrafo con palabras sencillas…") },
-                minLines = 2,
-                maxLines = 4,
+                label = { Text("Prompt para Gemini") },
+                placeholder = { Text("Ej: Explica el texto con al menos 10 ejemplos…") },
+                minLines = 3,
+                maxLines = 5,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 
             Text(
-                text = "Se enviará la instrucción junto con el párrafo a Gemini. Al presionar Atrás volverás directamente a tu lectura en Dulos PDF.",
+                text = "Ida y vuelta: se abrirá Gemini con el prompt y el texto seleccionados. Al presionar Atrás volverás directamente a tu página en Dulos PDF.",
                 style = MaterialTheme.typography.bodySmall,
                 color = extra.readerSecondaryText
             )
@@ -622,7 +640,7 @@ fun AskGeminiSheet(
                 }
                 Button(
                     onClick = {
-                        val finalInstruction = instruction.trim().ifBlank { GEMINI_PRESETS[0].prompt }
+                        val finalInstruction = instruction.trim().ifBlank { DEFAULT_GEMINI_TEN_EXAMPLES_PROMPT }
                         onSendToGemini(finalInstruction)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = extra.accent),
@@ -640,6 +658,340 @@ fun AskGeminiSheet(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ShareAndSelectTextSheet(
+    pageNumber: Int,
+    content: ReflowPageContent?,
+    isLoading: Boolean,
+    initialSelectedText: String?,
+    onDismiss: () -> Unit,
+    onCopyText: (String) -> Unit,
+    onShareToWhatsApp: (String) -> Unit,
+    onShareText: (String) -> Unit,
+    onAskGemini: (String) -> Unit
+) {
+    val extra = LocalDulosColors.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    val blocks = remember(content) {
+        content?.blocks?.filter { it.text.isNotBlank() }.orEmpty()
+    }
+
+    var selectedBlockIds by remember(pageNumber, initialSelectedText, blocks.size) {
+        mutableStateOf(
+            when {
+                !initialSelectedText.isNullOrBlank() -> {
+                    val matching = blocks.firstOrNull { it.text.trim() == initialSelectedText.trim() }
+                    if (matching != null) setOf(matching.id) else emptySet()
+                }
+                blocks.isNotEmpty() -> blocks.map { it.id }.toSet()
+                else -> emptySet()
+            }
+        )
+    }
+
+    var customPortion by remember(pageNumber, initialSelectedText) {
+        mutableStateOf(
+            initialSelectedText?.trim()
+                ?: content?.rawText?.trim().orEmpty()
+        )
+    }
+
+    // Populate customPortion once async page extraction finishes (e.g. when opened from Classic mode)
+    LaunchedEffect(content?.rawText) {
+        if (customPortion.isBlank() && initialSelectedText.isNullOrBlank()) {
+            val extracted = content?.rawText?.trim().orEmpty()
+            if (extracted.isNotBlank()) {
+                selectedBlockIds = blocks.map { it.id }.toSet()
+                customPortion = extracted
+            }
+        }
+    }
+
+    fun syncTextFromSelectedBlocks(ids: Set<Int>) {
+        selectedBlockIds = ids
+        customPortion = blocks
+            .filter { ids.contains(it.id) }
+            .joinToString("\n\n") { it.text.trim() }
+    }
+
+    val activeText = customPortion.trim()
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = extra.cardSurface,
+        contentColor = extra.readerText
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Pinned header with Back Arrow
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Volver a la lectura",
+                        tint = extra.readerText
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Seleccionar y compartir texto",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = extra.readerText
+                    )
+                    Text(
+                        text = "Página $pageNumber · Toca secciones o edita una porción",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = extra.readerSecondaryText
+                    )
+                }
+            }
+            HorizontalDivider(color = extra.subtleBorder)
+
+            when {
+                isLoading && content == null -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(180.dp)
+                            .navigationBarsPadding(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(color = extra.accent)
+                            Text(
+                                text = "Extrayendo texto de la página $pageNumber…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = extra.readerSecondaryText
+                            )
+                        }
+                    }
+                }
+
+                (content == null || content.isLikelyScanned || content.rawText.isBlank()) && initialSelectedText.isNullOrBlank() -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Esta página es una imagen escaneada sin texto seleccionable embebido.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = extra.readerSecondaryText
+                        )
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Volver")
+                        }
+                    }
+                }
+
+                else -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (blocks.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Secciones de la página (${selectedBlockIds.size}/${blocks.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = extra.readerSecondaryText
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    TextButton(
+                                        onClick = { syncTextFromSelectedBlocks(blocks.map { it.id }.toSet()) }
+                                    ) {
+                                        Text("Todo", color = extra.accent)
+                                    }
+                                    TextButton(
+                                        onClick = { syncTextFromSelectedBlocks(emptySet()) }
+                                    ) {
+                                        Text("Limpiar")
+                                    }
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                blocks.forEach { block ->
+                                    val isSelected = selectedBlockIds.contains(block.id)
+                                    Surface(
+                                        color = if (isSelected) extra.accentContainer.copy(alpha = 0.45f) else extra.paperBackground,
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(
+                                            width = if (isSelected) 1.5.dp else 1.dp,
+                                            color = if (isSelected) extra.accent else extra.subtleBorder
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                val updated = if (isSelected) {
+                                                    selectedBlockIds - block.id
+                                                } else {
+                                                    selectedBlockIds + block.id
+                                                }
+                                                syncTextFromSelectedBlocks(updated)
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.Top,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                                contentDescription = null,
+                                                tint = if (isSelected) extra.accent else extra.readerSecondaryText,
+                                                modifier = Modifier
+                                                    .padding(top = 2.dp)
+                                                    .size(18.dp)
+                                            )
+                                            Text(
+                                                text = block.text.trim(),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = extra.readerText,
+                                                maxLines = 3,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = customPortion,
+                            onValueChange = { customPortion = it },
+                            label = { Text("Porción exacta a compartir o consultar") },
+                            placeholder = { Text("Selecciona secciones arriba o recorta aquí el texto exacto…") },
+                            minLines = 3,
+                            maxLines = 6,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        // Primary Gemini round-trip action (10+ well-explained examples)
+                        Button(
+                            onClick = {
+                                if (activeText.isNotBlank()) {
+                                    onDismiss()
+                                    onAskGemini(activeText)
+                                }
+                            },
+                            enabled = activeText.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(containerColor = extra.accent),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Explicar en Gemini (10+ ejemplos)")
+                        }
+
+                        // Direct WhatsApp + Share anywhere + Copy
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (activeText.isNotBlank()) {
+                                        onDismiss()
+                                        onShareToWhatsApp(activeText)
+                                    }
+                                },
+                                enabled = activeText.isNotBlank(),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1.15f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("WhatsApp", maxLines = 1)
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    if (activeText.isNotBlank()) {
+                                        onDismiss()
+                                        onShareText(activeText)
+                                    }
+                                },
+                                enabled = activeText.isNotBlank(),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1.1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Compartir", maxLines = 1)
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    if (activeText.isNotBlank()) {
+                                        onCopyText(activeText)
+                                    }
+                                },
+                                enabled = activeText.isNotBlank(),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(0.95f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Copiar", maxLines = 1)
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                }
+            }
         }
     }
 }

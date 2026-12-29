@@ -421,6 +421,13 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun ensurePageTextLoaded(pageIndex: Int = _uiState.value.currentPage) {
+        val count = _uiState.value.pageCount
+        if (count <= 0) return
+        val clamped = pageIndex.coerceIn(0, count - 1)
+        loadReflowPage(clamped)
+    }
+
     private fun loadReflowPage(pageIndex: Int) {
         val extractor = textExtractor ?: return
         val existing = _uiState.value.reflowPages[pageIndex]
