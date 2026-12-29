@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylized document page -->
+    <path
+        android:fillColor="#FAF9F6"
+        android:pathData="M34,26 L62,26 L74,38 L74,82 C74,84.2 72.2,86 70,86 L34,86 C31.8,86 30,84.2 30,82 L30,30 C30,27.8 31.8,26 34,26 Z" />
+    <!-- Folded corner -->
+    <path
+        android:fillColor="#E3D9CE"
+        android:pathData="M62,26 L62,36 C62,37.1 62.9,38 64,38 L74,38 Z" />
+    <!-- Reflow lines + A+ emblem -->
+    <path
+        android:fillColor="#B8292F"
+        android:pathData="M38,44 L64,44 L64,48 L38,48 Z" />
+    <path
+        android:fillColor="#1C1B1F"
+        android:pathData="M38,54 L66,54 L66,57.5 L38,57.5 Z" />
+    <path
+        android:fillColor="#1C1B1F"
+        android:pathData="M38,62 L62,62 L62,65.5 L38,65.5 Z" />
+    <path
+        android:fillColor="#B8292F"
+        android:pathData="M38,70 L54,70 L54,73.5 L38,73.5 Z" />
+</vector>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dulos PDF</string>
+    <string name="footer_credit">Diseñado por Gerardo Velázquez 2026</string>
+    <string name="exit_dialog_title">¿Deseas salir de Dulos PDF?</string>
+    <string name="exit_dialog_message">Tu progreso de lectura y preferencias quedan guardados automáticamente en el dispositivo.</string>
+    <string name="exit_confirm">Salir</string>
+    <string name="cancel">Cancelar</string>
+    <string name="back_to_library">Volver a la biblioteca</string>
+</resources>
