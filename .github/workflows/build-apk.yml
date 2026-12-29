@@ -7,6 +7,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     name: Compilar DulosPDF.apk
@@ -45,9 +48,22 @@ jobs:
           cp "$APK_SOURCE" dist/DulosPDF.apk
           ls -lh dist/DulosPDF.apk
 
-      - name: Upload DulosPDF.apk
+      - name: Upload DulosPDF.apk artifact
         uses: actions/upload-artifact@v4
         with:
           name: DulosPDF-APK
           path: dist/DulosPDF.apk
           retention-days: 30
+
+      - name: Publish DulosPDF.apk to GitHub Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 dist/DulosPDF.apk --clobber
+          else
+            gh release create v1.0.0 dist/DulosPDF.apk \
+              --title "Dulos PDF v1.0.0" \
+              --notes "Primera versión estable de Dulos PDF (100% offline para Android). Descarga DulosPDF.apk desde los Assets de este release e instálalo en tu celular. Diseñado por Gerardo Velázquez 2026."
+          fi
