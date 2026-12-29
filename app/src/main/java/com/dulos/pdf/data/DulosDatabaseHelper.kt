@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.dulos.pdf.model.ClassicScrollMode
 import com.dulos.pdf.model.DocumentReadingState
+import com.dulos.pdf.model.PageFitMode
 import com.dulos.pdf.model.ReaderViewMode
 import com.dulos.pdf.model.ReadingTheme
 import com.dulos.pdf.model.TextAlignmentMode
@@ -38,6 +39,7 @@ class DulosDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 $COL_LAST_PAGE INTEGER NOT NULL DEFAULT 0,
                 $COL_VIEW_MODE TEXT NOT NULL DEFAULT 'classic',
                 $COL_SCROLL_MODE TEXT NOT NULL DEFAULT 'continuous',
+                $COL_PAGE_FIT_MODE TEXT NOT NULL DEFAULT 'fit_screen',
                 $COL_FONT_SIZE REAL NOT NULL DEFAULT 18.0,
                 $COL_FONT_ID TEXT NOT NULL DEFAULT 'lora',
                 $COL_LINE_HEIGHT REAL NOT NULL DEFAULT 1.55,
@@ -55,7 +57,13 @@ class DulosDatabaseHelper(context: Context) : SQLiteOpenHelper(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Initial version 1 schema
+        if (oldVersion < 2) {
+            runCatching {
+                db.execSQL(
+                    "ALTER TABLE $TABLE_DOCUMENTS ADD COLUMN $COL_PAGE_FIT_MODE TEXT NOT NULL DEFAULT 'fit_screen'"
+                )
+            }
+        }
     }
 
     @Synchronized
@@ -103,6 +111,7 @@ class DulosDatabaseHelper(context: Context) : SQLiteOpenHelper(
             put(COL_LAST_PAGE, state.lastPage)
             put(COL_VIEW_MODE, state.viewMode.id)
             put(COL_SCROLL_MODE, state.classicScrollMode.id)
+            put(COL_PAGE_FIT_MODE, state.pageFitMode.id)
             put(COL_FONT_SIZE, state.fontSizeSp)
             put(COL_FONT_ID, state.fontId)
             put(COL_LINE_HEIGHT, state.lineHeightMultiplier)
@@ -167,6 +176,8 @@ class DulosDatabaseHelper(context: Context) : SQLiteOpenHelper(
             .split(',')
             .mapNotNull { it.trim().toIntOrNull() }
             .toSet()
+        val fitIdx = getColumnIndex(COL_PAGE_FIT_MODE)
+        val fitMode = if (fitIdx >= 0) PageFitMode.fromId(getString(fitIdx)) else PageFitMode.FIT_SCREEN
 
         return DocumentReadingState(
             uriString = getString(getColumnIndexOrThrow(COL_URI)),
@@ -176,6 +187,7 @@ class DulosDatabaseHelper(context: Context) : SQLiteOpenHelper(
             lastPage = getInt(getColumnIndexOrThrow(COL_LAST_PAGE)),
             viewMode = ReaderViewMode.fromId(getString(getColumnIndexOrThrow(COL_VIEW_MODE))),
             classicScrollMode = ClassicScrollMode.fromId(getString(getColumnIndexOrThrow(COL_SCROLL_MODE))),
+            pageFitMode = fitMode,
             fontSizeSp = getFloat(getColumnIndexOrThrow(COL_FONT_SIZE))
                 .coerceIn(DocumentReadingState.MIN_FONT_SIZE_SP, DocumentReadingState.MAX_FONT_SIZE_SP),
             fontId = getString(getColumnIndexOrThrow(COL_FONT_ID)).ifBlank { DocumentReadingState.DEFAULT_FONT_ID },
@@ -193,7 +205,7 @@ class DulosDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DATABASE_NAME = "dulos_pdf.db"
-        private const val DATABASE_VERSION = 1
+        private const val DATABASE_VERSION = 2
 
         private const val TABLE_DOCUMENTS = "documents"
         private const val COL_URI = "uri"
@@ -203,6 +215,7 @@ class DulosDatabaseHelper(context: Context) : SQLiteOpenHelper(
         private const val COL_LAST_PAGE = "last_page"
         private const val COL_VIEW_MODE = "view_mode"
         private const val COL_SCROLL_MODE = "scroll_mode"
+        private const val COL_PAGE_FIT_MODE = "page_fit_mode"
         private const val COL_FONT_SIZE = "font_size"
         private const val COL_FONT_ID = "font_id"
         private const val COL_LINE_HEIGHT = "line_height"

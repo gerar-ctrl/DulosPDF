@@ -257,8 +257,8 @@ class PdfTextExtractor(
         val capturedLines = mutableListOf<ExtractedLine>()
 
         override fun writeString(text: String?, textPositions: MutableList<TextPosition>?) {
-            val lineText = text?.trim().orEmpty()
-            if (lineText.isNotEmpty() && !textPositions.isNullOrEmpty()) {
+            val rawLine = text?.trim().orEmpty()
+            if (rawLine.isNotEmpty() && !textPositions.isNullOrEmpty()) {
                 val avgFontSize = textPositions
                     .map { it.fontSizeInPt.takeIf { s -> s > 0f } ?: it.heightDir }
                     .filter { it > 0f }
@@ -269,17 +269,49 @@ class PdfTextExtractor(
                 val avgHeight = textPositions.map { it.heightDir }.average().toFloat()
                     .takeIf { !it.isNaN() && it > 0f } ?: avgFontSize
 
+                // Detect wide horizontal gaps between text runs (common in PDF tables)
+                val (formattedText, columnBreaks) = formatWithColumnGaps(textPositions, avgFontSize)
+
                 capturedLines.add(
                     ExtractedLine(
-                        text = lineText,
+                        text = formattedText.ifBlank { rawLine },
                         fontSizePt = avgFontSize,
                         yPosition = first.yDirAdj,
                         xStart = first.xDirAdj,
-                        lineHeightPt = avgHeight
+                        lineHeightPt = avgHeight,
+                        isTabular = columnBreaks >= 1
                     )
                 )
             }
             super.writeString(text, textPositions)
+        }
+
+        private fun formatWithColumnGaps(
+            positions: List<TextPosition>,
+            avgFontSize: Float
+        ): Pair<String, Int> {
+            val sb = StringBuilder()
+            var columnBreaks = 0
+            var prevEndX = -1f
+            val colGapThreshold = (avgFontSize * 1.9f).coerceAtLeast(16f)
+
+            for (pos in positions) {
+                val ch = pos.unicode ?: continue
+                val startX = pos.xDirAdj
+                if (prevEndX >= 0f) {
+                    val gap = startX - prevEndX
+                    if (gap > colGapThreshold && sb.isNotEmpty() && !sb.endsWith(" | ")) {
+                        val trimmedEnd = sb.toString().trimEnd()
+                        sb.clear()
+                        sb.append(trimmedEnd)
+                        sb.append("  |  ")
+                        columnBreaks++
+                    }
+                }
+                sb.append(ch)
+                prevEndX = startX + pos.widthDirAdj
+            }
+            return sb.toString().trim() to columnBreaks
         }
     }
 }

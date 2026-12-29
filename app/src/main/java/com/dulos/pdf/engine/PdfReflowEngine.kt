@@ -13,13 +13,14 @@ data class ExtractedLine(
     val fontSizePt: Float,
     val yPosition: Float,
     val xStart: Float,
-    val lineHeightPt: Float
+    val lineHeightPt: Float,
+    val isTabular: Boolean = false
 )
 
 /**
  * Pure Kotlin PDF Reflow Engine.
  * Transforms fixed-layout PDF lines into clean, mobile-friendly semantic blocks
- * (headings, paragraphs, bullet lists) without horizontal scrolling.
+ * (headings, paragraphs, bullet lists, tables) with consistent visual hierarchy.
  */
 object PdfReflowEngine {
 
@@ -91,9 +92,11 @@ object PdfReflowEngine {
 
             val startsNewBlock = when {
                 prev == null -> true
+                lineType == ReflowBlockType.TABLE_ROW || currentType == ReflowBlockType.TABLE_ROW -> true
                 lineType == ReflowBlockType.HEADING_1 || lineType == ReflowBlockType.HEADING_2 -> {
-                    // Merge multi-line headings of same heading tier if close together
-                    currentType != lineType || isLargeVerticalGap(prev, line, medianLineGap)
+                    // Only merge consecutive heading lines when font size matches closely and gap is tight
+                    val fontSizeChanged = abs(line.fontSizePt - prev.fontSizePt) > 1.2f
+                    currentType != lineType || fontSizeChanged || isLargeVerticalGap(prev, line, medianLineGap)
                 }
                 currentType == ReflowBlockType.HEADING_1 || currentType == ReflowBlockType.HEADING_2 -> true
                 lineType == ReflowBlockType.BULLET_ITEM -> true
@@ -233,6 +236,7 @@ object PdfReflowEngine {
 
     private fun classifyLine(line: ExtractedLine, medianFontSize: Float): ReflowBlockType {
         val text = line.text
+        if (line.isTabular && text.contains(" | ")) return ReflowBlockType.TABLE_ROW
         if (bulletRegex.matches(text)) return ReflowBlockType.BULLET_ITEM
 
         val ratio = if (medianFontSize > 0f) line.fontSizePt / medianFontSize else 1f

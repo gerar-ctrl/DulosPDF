@@ -1,6 +1,7 @@
 package com.dulos.pdf.ui.reader
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -8,6 +9,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,10 +18,12 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
@@ -49,14 +53,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dulos.pdf.engine.PdfPageRenderer
 import com.dulos.pdf.model.ClassicScrollMode
+import com.dulos.pdf.model.PageFitMode
 import com.dulos.pdf.model.ReadingTheme
 import com.dulos.pdf.ui.theme.LocalDulosColors
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * Classic faithful PDF viewer powered by Android's native [PdfRenderer].
- * Supports continuous vertical scroll or single-page horizontal swipe,
- * plus smooth pinch-to-zoom and double-tap zoom.
+ * - Zero overlap with top/bottom toolbars.
+ * - Supports FIT_SCREEN (fits cleanly inside phone width) and SHOW_EDGES
+ *   (expanded canvas with visible borders and horizontal scroll to inspect edges/margins outside screen).
+ * - Smooth pinch-to-zoom (1x..4x) and double-tap zoom with full edge-to-edge panning.
  */
 @Composable
 fun ClassicPdfView(
@@ -65,9 +72,11 @@ fun ClassicPdfView(
     currentPage: Int,
     pageJumpToken: Long,
     scrollMode: ClassicScrollMode,
+    pageFitMode: PageFitMode,
+    isFullscreen: Boolean,
     readingTheme: ReadingTheme,
     onVisiblePageChanged: (Int) -> Unit,
-    onToggleBars: () -> Unit,
+    onToggleFullscreen: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val extra = LocalDulosColors.current
@@ -75,9 +84,10 @@ fun ClassicPdfView(
 
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
+    val horizontalScrollState = rememberScrollState()
 
-    // Reset zoom when switching scroll mode or jumping pages
-    LaunchedEffect(scrollMode, pageJumpToken) {
+    // Reset zoom when switching scroll mode, fit mode, or jumping pages
+    LaunchedEffect(scrollMode, pageFitMode, pageJumpToken) {
         zoomScale = 1f
         panOffset = Offset.Zero
     }
@@ -90,7 +100,7 @@ fun ClassicPdfView(
             )
             .pointerInput(Unit) {
                 detectTapGestures(
-                    onTap = { onToggleBars() },
+                    onTap = { onToggleFullscreen() },
                     onDoubleTap = { tapOffset ->
                         if (zoomScale > 1.05f) {
                             zoomScale = 1f
@@ -99,15 +109,11 @@ fun ClassicPdfView(
                             zoomScale = 2.2f
                             val centerX = size.width / 2f
                             val centerY = size.height / 2f
+                            val maxX = (size.width * (zoomScale - 1f)) / 2f + 48f
+                            val maxY = (size.height * (zoomScale - 1f)) / 2f + 48f
                             panOffset = Offset(
-                                x = ((centerX - tapOffset.x) * 0.9f).coerceIn(
-                                    -size.width * 0.6f,
-                                    size.width * 0.6f
-                                ),
-                                y = ((centerY - tapOffset.y) * 0.6f).coerceIn(
-                                    -size.height * 0.5f,
-                                    size.height * 0.5f
-                                )
+                                x = ((centerX - tapOffset.x) * 0.9f).coerceIn(-maxX, maxX),
+                                y = ((centerY - tapOffset.y) * 0.6f).coerceIn(-maxY, maxY)
                             )
                         }
                     }
@@ -125,8 +131,9 @@ fun ClassicPdfView(
                             val nextScale = (zoomScale * zoomChange).coerceIn(1f, 4f)
                             zoomScale = nextScale
                             if (nextScale > 1.02f) {
-                                val maxX = (size.width * (nextScale - 1f)) / 2f
-                                val maxY = (size.height * (nextScale - 1f)) / 2f
+                                // Generous edge allowance so the user can pan completely past outer page borders
+                                val maxX = (size.width * (nextScale - 1f)) / 2f + 64f
+                                val maxY = (size.height * (nextScale - 1f)) / 2f + 64f
                                 panOffset = Offset(
                                     x = (panOffset.x + panChange.x).coerceIn(-maxX, maxX),
                                     y = (panOffset.y + panChange.y).coerceIn(-maxY, maxY)
@@ -143,9 +150,13 @@ fun ClassicPdfView(
             }
     ) {
         val density = LocalDensity.current
-        val viewportWidthPx = with(density) { maxWidth.toPx().toInt() }.coerceAtLeast(480)
-        val renderWidthPx = if (zoomScale > 1.6f) {
-            (viewportWidthPx * 1.45f).toInt().coerceAtMost(1600)
+        val viewportWidthDp = maxWidth
+        val showEdgesWidthDp = (viewportWidthDp * 1.45f).coerceAtLeast(520.dp)
+        val targetWidthDp = if (pageFitMode == PageFitMode.SHOW_EDGES) showEdgesWidthDp else viewportWidthDp
+        val viewportWidthPx = with(density) { targetWidthDp.toPx().toInt() }.coerceAtLeast(480)
+
+        val renderWidthPx = if (zoomScale > 1.5f || pageFitMode == PageFitMode.SHOW_EDGES) {
+            (viewportWidthPx * 1.35f).toInt().coerceAtMost(1600)
         } else {
             viewportWidthPx.coerceAtMost(1150)
         }
@@ -160,7 +171,9 @@ fun ClassicPdfView(
             }
 
         if (scrollMode == ClassicScrollMode.CONTINUOUS) {
-            val listState = rememberLazyListState(initialFirstVisibleItemIndex = currentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)))
+            val listState = rememberLazyListState(
+                initialFirstVisibleItemIndex = currentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+            )
 
             LaunchedEffect(pageJumpToken) {
                 val target = currentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
@@ -194,26 +207,40 @@ fun ClassicPdfView(
                     }
             }
 
-            LazyColumn(
-                state = listState,
-                modifier = transformModifier,
-                contentPadding = PaddingValues(
-                    top = 72.dp,
-                    bottom = 96.dp,
-                    start = 10.dp,
-                    end = 10.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(count = pageCount, key = { it }) { pageIndex ->
-                    PdfPageCard(
-                        renderer = renderer,
-                        pageIndex = pageIndex,
-                        totalPages = pageCount,
-                        renderWidthPx = renderWidthPx,
-                        colorFilter = pageColorFilter
-                    )
+            val listContent: @Composable (Modifier) -> Unit = { mod ->
+                LazyColumn(
+                    state = listState,
+                    modifier = mod,
+                    contentPadding = PaddingValues(
+                        top = if (isFullscreen) 8.dp else 12.dp,
+                        bottom = if (isFullscreen) 8.dp else 16.dp,
+                        start = if (pageFitMode == PageFitMode.SHOW_EDGES) 14.dp else 8.dp,
+                        end = if (pageFitMode == PageFitMode.SHOW_EDGES) 14.dp else 8.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(count = pageCount, key = { it }) { pageIndex ->
+                        PdfPageCard(
+                            renderer = renderer,
+                            pageIndex = pageIndex,
+                            totalPages = pageCount,
+                            renderWidthPx = renderWidthPx,
+                            colorFilter = pageColorFilter,
+                            showVisibleBorder = pageFitMode == PageFitMode.SHOW_EDGES,
+                            showPageBadge = !isFullscreen
+                        )
+                    }
                 }
+            }
+
+            if (pageFitMode == PageFitMode.SHOW_EDGES) {
+                Box(
+                    modifier = transformModifier.horizontalScroll(horizontalScrollState)
+                ) {
+                    listContent(Modifier.width(showEdgesWidthDp))
+                }
+            } else {
+                listContent(transformModifier)
             }
         } else {
             val pagerState = rememberPagerState(
@@ -241,21 +268,49 @@ fun ClassicPdfView(
             HorizontalPager(
                 state = pagerState,
                 modifier = transformModifier,
-                userScrollEnabled = zoomScale <= 1.05f,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 72.dp),
+                userScrollEnabled = zoomScale <= 1.05f && pageFitMode == PageFitMode.FIT_SCREEN,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                 pageSpacing = 12.dp
             ) { pageIndex ->
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    PdfPageCard(
-                        renderer = renderer,
-                        pageIndex = pageIndex,
-                        totalPages = pageCount,
-                        renderWidthPx = renderWidthPx,
-                        colorFilter = pageColorFilter
-                    )
+                if (pageFitMode == PageFitMode.SHOW_EDGES) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .horizontalScroll(horizontalScrollState),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(showEdgesWidthDp)
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            PdfPageCard(
+                                renderer = renderer,
+                                pageIndex = pageIndex,
+                                totalPages = pageCount,
+                                renderWidthPx = renderWidthPx,
+                                colorFilter = pageColorFilter,
+                                showVisibleBorder = true,
+                                showPageBadge = !isFullscreen
+                            )
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        PdfPageCard(
+                            renderer = renderer,
+                            pageIndex = pageIndex,
+                            totalPages = pageCount,
+                            renderWidthPx = renderWidthPx,
+                            colorFilter = pageColorFilter,
+                            showVisibleBorder = false,
+                            showPageBadge = !isFullscreen
+                        )
+                    }
                 }
             }
         }
@@ -268,7 +323,9 @@ private fun PdfPageCard(
     pageIndex: Int,
     totalPages: Int,
     renderWidthPx: Int,
-    colorFilter: ColorFilter?
+    colorFilter: ColorFilter?,
+    showVisibleBorder: Boolean,
+    showPageBadge: Boolean
 ) {
     val extra = LocalDulosColors.current
     var aspectRatio by remember(pageIndex) { mutableFloatStateOf(0.707f) }
@@ -285,6 +342,7 @@ private fun PdfPageCard(
             .aspectRatio(aspectRatio.coerceIn(0.45f, 1.85f)),
         shape = RoundedCornerShape(6.dp),
         color = Color.White,
+        border = if (showVisibleBorder) BorderStroke(1.5.dp, extra.accent.copy(alpha = 0.45f)) else null,
         shadowElevation = 3.dp
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -311,20 +369,21 @@ private fun PdfPageCard(
                 }
             }
 
-            // Subtle page badge in corner
-            Surface(
-                color = Color.Black.copy(alpha = 0.45f),
-                shape = RoundedCornerShape(6.dp),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(8.dp)
-            ) {
-                Text(
-                    text = "${pageIndex + 1}",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
+            if (showPageBadge) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                ) {
+                    Text(
+                        text = "${pageIndex + 1}",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
         }
     }

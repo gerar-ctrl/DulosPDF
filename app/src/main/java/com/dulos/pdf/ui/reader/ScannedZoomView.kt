@@ -130,7 +130,7 @@ fun ScannedZoomView(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 86.dp, start = 16.dp, end = 16.dp),
+                .padding(bottom = 14.dp, start = 16.dp, end = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {

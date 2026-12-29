@@ -101,4 +101,23 @@ class PdfReflowEngineTest {
         )
         assertEquals("Segundo párrafo completo.", result.blocks[2].text)
     }
+
+    @Test
+    fun `preserves tabular rows separately and keeps distinct heading sizes apart`() {
+        val lines = listOf(
+            ExtractedLine("NUEVA GRAMÁTICA GUARANÍ", fontSizePt = 13.5f, yPosition = 40f, xStart = 40f, lineHeightPt = 15f),
+            ExtractedLine("Capítulo 2 · Reglas de oro", fontSizePt = 18f, yPosition = 70f, xStart = 40f, lineHeightPt = 20f),
+            ExtractedLine("ñande  |  ñãnde  |  La ñ ya nasaliza la a.", fontSizePt = 11f, yPosition = 110f, xStart = 40f, lineHeightPt = 14f, isTabular = true),
+            ExtractedLine("porã  |  pora  |  La r es oral.", fontSizePt = 11f, yPosition = 126f, xStart = 40f, lineHeightPt = 14f, isTabular = true)
+        )
+
+        val result = PdfReflowEngine.reflowStructuredLines(pageIndex = 18, rawLines = lines)
+
+        assertFalse(result.isLikelyScanned)
+        assertEquals(4, result.blocks.size)
+        assertEquals(ReflowBlockType.HEADING_2, result.blocks[0].type)
+        assertEquals(ReflowBlockType.HEADING_1, result.blocks[1].type)
+        assertEquals(ReflowBlockType.TABLE_ROW, result.blocks[2].type)
+        assertEquals(ReflowBlockType.TABLE_ROW, result.blocks[3].type)
+    }
 }

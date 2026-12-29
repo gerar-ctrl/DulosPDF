@@ -7,17 +7,16 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,13 +31,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FitScreen
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -65,7 +65,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dulos.pdf.engine.PdfPageRenderer
+import com.dulos.pdf.model.ClassicScrollMode
+import com.dulos.pdf.model.PageFitMode
 import com.dulos.pdf.model.ReaderViewMode
+import com.dulos.pdf.model.ReadingTheme
+import com.dulos.pdf.model.TextAlignmentMode
 import com.dulos.pdf.ui.theme.LocalDulosColors
 import com.dulos.pdf.ui.util.Formatters
 import kotlin.math.roundToInt
@@ -79,6 +83,10 @@ fun ReaderScreen(
     onVisiblePageChanged: (Int) -> Unit,
     onJumpToPage: (Int) -> Unit,
     onToggleReflowMode: () -> Unit,
+    onToggleFullscreen: () -> Unit,
+    onSetFullscreen: (Boolean) -> Unit,
+    onPageFitModeChange: (PageFitMode) -> Unit,
+    onTogglePageFitMode: () -> Unit,
     onOpenScannedZoom: () -> Unit,
     onReturnToClassic: () -> Unit,
     onDecreaseFont: () -> Unit,
@@ -87,12 +95,11 @@ fun ReaderScreen(
     onFontSelected: (String) -> Unit,
     onLineHeightChange: (Float) -> Unit,
     onMarginChange: (Int) -> Unit,
-    onAlignmentChange: (com.dulos.pdf.model.TextAlignmentMode) -> Unit,
-    onThemeSelected: (com.dulos.pdf.model.ReadingTheme) -> Unit,
+    onAlignmentChange: (TextAlignmentMode) -> Unit,
+    onThemeSelected: (ReadingTheme) -> Unit,
     onBrightnessChange: (Float?) -> Unit,
-    onClassicScrollModeChange: (com.dulos.pdf.model.ClassicScrollMode) -> Unit,
+    onClassicScrollModeChange: (ClassicScrollMode) -> Unit,
     onToggleBookmark: () -> Unit,
-    onToggleFavorite: () -> Unit,
     onLoadToc: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onSelectSearchMatch: (Int) -> Unit,
@@ -101,23 +108,24 @@ fun ReaderScreen(
     val context = LocalContext.current
     val extra = LocalDulosColors.current
 
-    var barsVisible by remember { mutableStateOf(true) }
     var showTypographySheet by remember { mutableStateOf(false) }
     var showJumpDialog by remember { mutableStateOf(false) }
     var showSearchSheet by remember { mutableStateOf(false) }
     var showTocSheet by remember { mutableStateOf(false) }
 
-    // Local independent reader brightness
+    // Independent local reader brightness & true immersive fullscreen insets
     ReaderBrightnessEffect(brightnessOverride = state.localBrightness)
+    ImmersiveFullscreenEffect(isFullscreen = state.isFullscreen)
 
     // System Back button handling inside Reader:
-    // Close open overlays first, then go back to Library cleanly.
+    // Close overlays or exit fullscreen first, then go back to Library cleanly.
     BackHandler {
         when {
             showTypographySheet -> showTypographySheet = false
             showSearchSheet -> showSearchSheet = false
             showTocSheet -> showTocSheet = false
             showJumpDialog -> showJumpDialog = false
+            state.isFullscreen -> onSetFullscreen(false)
             state.viewMode == ReaderViewMode.SCANNED_ZOOM -> onReturnToClassic()
             else -> onBackToLibrary()
         }
@@ -144,154 +152,179 @@ fun ReaderScreen(
         }
     }
 
-    Box(
+    val showChrome = !state.isFullscreen || state.errorMessage != null || state.isLoadingDocument
+
+    // Structured vertical Column ensures ZERO overlap between top bar, content, and bottom bar.
+    // In Fullscreen mode, top and bottom bars collapse completely so ONLY the text/page fills the screen.
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(extra.paperBackground)
     ) {
-        when {
-            state.isLoadingDocument -> {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        CircularProgressIndicator(color = extra.accent)
-                        Text(
-                            text = "Abriendo documento…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = extra.readerSecondaryText
-                        )
-                    }
-                }
-            }
-
-            state.errorMessage != null || renderer == null -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "No se pudo abrir el PDF",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = extra.readerText
-                        )
-                        Text(
-                            text = state.errorMessage ?: "Error desconocido al leer el archivo.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = extra.readerSecondaryText
-                        )
-                        Button(
-                            onClick = onBackToLibrary,
-                            colors = ButtonDefaults.buttonColors(containerColor = extra.accent)
-                        ) {
-                            Text("Volver a la biblioteca")
-                        }
-                    }
-                }
-            }
-
-            else -> {
-                when (state.viewMode) {
-                    ReaderViewMode.CLASSIC -> {
-                        ClassicPdfView(
-                            renderer = renderer,
-                            pageCount = state.pageCount,
-                            currentPage = state.currentPage,
-                            pageJumpToken = state.pageJumpToken,
-                            scrollMode = state.classicScrollMode,
-                            readingTheme = state.themeMode,
-                            onVisiblePageChanged = onVisiblePageChanged,
-                            onToggleBars = { barsVisible = !barsVisible },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-
-                    ReaderViewMode.REFLOW -> {
-                        ReflowReaderView(
-                            pageIndex = state.currentPage,
-                            pageCount = state.pageCount,
-                            content = state.reflowContent,
-                            isLoading = state.isReflowLoading,
-                            fontSizeSp = state.fontSizeSp,
-                            fontId = state.fontId,
-                            lineHeightMultiplier = state.lineHeightMultiplier,
-                            marginDp = state.marginDp,
-                            textAlignment = state.textAlignment,
-                            searchQuery = state.searchQuery,
-                            ocrEngineName = state.ocrEngineName,
-                            onDecreaseFont = onDecreaseFont,
-                            onIncreaseFont = onIncreaseFont,
-                            onOpenTypographySheet = { showTypographySheet = true },
-                            onPreviousPage = { onJumpToPage(state.currentPage - 1) },
-                            onNextPage = { onJumpToPage(state.currentPage + 1) },
-                            onOpenScannedZoom = onOpenScannedZoom,
-                            onReturnToClassic = onReturnToClassic,
-                            onCopyText = copyToClipboard,
-                            onShareText = shareText,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-
-                    ReaderViewMode.SCANNED_ZOOM -> {
-                        ScannedZoomView(
-                            renderer = renderer,
-                            pageIndex = state.currentPage,
-                            pageCount = state.pageCount,
-                            readingTheme = state.themeMode,
-                            onPreviousPage = { onJumpToPage(state.currentPage - 1) },
-                            onNextPage = { onJumpToPage(state.currentPage + 1) },
-                            onToggleBars = { barsVisible = !barsVisible },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
-            }
-        }
-
-        // Top Reader Bar (always visible in Reflow or when barsVisible == true)
-        val showTopBar = barsVisible || state.viewMode == ReaderViewMode.REFLOW || state.errorMessage != null
         AnimatedVisibility(
-            visible = showTopBar,
-            enter = fadeIn() + slideInVertically { -it },
-            exit = fadeOut() + slideOutVertically { -it },
-            modifier = Modifier.align(Alignment.TopCenter)
+            visible = showChrome,
+            enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
+            exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top)
         ) {
             ReaderTopBar(
                 title = Formatters.cleanPdfTitle(state.documentTitle),
                 viewMode = state.viewMode,
-                isFavorite = state.isFavorite,
                 onBackToLibrary = onBackToLibrary,
                 onToggleReflow = onToggleReflowMode,
+                onEnterFullscreen = {
+                    onSetFullscreen(true)
+                    Toast.makeText(context, "Pantalla completa: toca el texto para volver a mostrar controles", Toast.LENGTH_SHORT).show()
+                },
                 onOpenTypography = { showTypographySheet = true },
-                onToggleFavorite = onToggleFavorite,
                 onRequestClose = onRequestTopRightClose
             )
         }
 
-        // Discreet Acrobat-style Bottom Reader Bar
+        // Main reading viewport — occupies 100% of remaining space with zero bar overlap
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            when {
+                state.isLoadingDocument -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(color = extra.accent)
+                            Text(
+                                text = "Abriendo documento…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = extra.readerSecondaryText
+                            )
+                        }
+                    }
+                }
+
+                state.errorMessage != null || renderer == null -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = "No se pudo abrir el PDF",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = extra.readerText
+                            )
+                            Text(
+                                text = state.errorMessage ?: "Error desconocido al leer el archivo.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = extra.readerSecondaryText
+                            )
+                            Button(
+                                onClick = onBackToLibrary,
+                                colors = ButtonDefaults.buttonColors(containerColor = extra.accent)
+                            ) {
+                                Text("Volver a la biblioteca")
+                            }
+                        }
+                    }
+                }
+
+                else -> {
+                    when (state.viewMode) {
+                        ReaderViewMode.CLASSIC -> {
+                            ClassicPdfView(
+                                renderer = renderer,
+                                pageCount = state.pageCount,
+                                currentPage = state.currentPage,
+                                pageJumpToken = state.pageJumpToken,
+                                scrollMode = state.classicScrollMode,
+                                pageFitMode = state.pageFitMode,
+                                isFullscreen = state.isFullscreen,
+                                readingTheme = state.themeMode,
+                                onVisiblePageChanged = onVisiblePageChanged,
+                                onToggleFullscreen = onToggleFullscreen,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        ReaderViewMode.REFLOW -> {
+                            ReflowReaderView(
+                                pageIndex = state.currentPage,
+                                pageCount = state.pageCount,
+                                content = state.reflowContent,
+                                isLoading = state.isReflowLoading,
+                                isFullscreen = state.isFullscreen,
+                                pageFitMode = state.pageFitMode,
+                                fontSizeSp = state.fontSizeSp,
+                                fontId = state.fontId,
+                                lineHeightMultiplier = state.lineHeightMultiplier,
+                                marginDp = state.marginDp,
+                                textAlignment = state.textAlignment,
+                                searchQuery = state.searchQuery,
+                                ocrEngineName = state.ocrEngineName,
+                                onToggleFullscreen = onToggleFullscreen,
+                                onPreviousPage = { onJumpToPage(state.currentPage - 1) },
+                                onNextPage = { onJumpToPage(state.currentPage + 1) },
+                                onOpenScannedZoom = onOpenScannedZoom,
+                                onReturnToClassic = onReturnToClassic,
+                                onCopyText = copyToClipboard,
+                                onShareText = shareText,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        ReaderViewMode.SCANNED_ZOOM -> {
+                            ScannedZoomView(
+                                renderer = renderer,
+                                pageIndex = state.currentPage,
+                                pageCount = state.pageCount,
+                                readingTheme = state.themeMode,
+                                onPreviousPage = { onJumpToPage(state.currentPage - 1) },
+                                onNextPage = { onJumpToPage(state.currentPage + 1) },
+                                onToggleBars = onToggleFullscreen,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Clean, consistent bottom bar (completely hidden in Fullscreen mode)
         if (state.pageCount > 0 && state.errorMessage == null) {
             AnimatedVisibility(
-                visible = barsVisible || state.viewMode == ReaderViewMode.REFLOW,
-                enter = fadeIn() + slideInVertically { it },
-                exit = fadeOut() + slideOutVertically { it },
-                modifier = Modifier.align(Alignment.BottomCenter)
+                visible = !state.isFullscreen,
+                enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
+                exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom)
             ) {
                 ReaderBottomBar(
                     currentPage = state.currentPage,
                     pageCount = state.pageCount,
+                    viewMode = state.viewMode,
+                    pageFitMode = state.pageFitMode,
+                    fontSizeSp = state.fontSizeSp,
                     isBookmarked = state.bookmarks.contains(state.currentPage),
                     hasActiveSearch = state.searchQuery.isNotBlank(),
+                    onDecreaseFont = onDecreaseFont,
+                    onIncreaseFont = onIncreaseFont,
+                    onTogglePageFitMode = {
+                        onTogglePageFitMode()
+                        val nextMsg = if (state.pageFitMode == PageFitMode.FIT_SCREEN) {
+                            "Modo Mostrar bordes: desliza horizontalmente para ver bordes y tablas anchas"
+                        } else {
+                            "Modo Ajustar a pantalla activado"
+                        }
+                        Toast.makeText(context, nextMsg, Toast.LENGTH_SHORT).show()
+                    },
                     onJumpPageClick = { showJumpDialog = true },
                     onSliderPageChange = onJumpToPage,
                     onSearchClick = { showSearchSheet = true },
@@ -313,6 +346,8 @@ fun ReaderScreen(
         TypographySettingsSheet(
             state = state,
             onDismiss = { showTypographySheet = false },
+            onEnterFullscreen = { onSetFullscreen(true) },
+            onPageFitModeChange = onPageFitModeChange,
             onDecreaseFont = onDecreaseFont,
             onIncreaseFont = onIncreaseFont,
             onFontSizeChange = onFontSizeChange,
@@ -364,26 +399,25 @@ fun ReaderScreen(
 private fun ReaderTopBar(
     title: String,
     viewMode: ReaderViewMode,
-    isFavorite: Boolean,
     onBackToLibrary: () -> Unit,
     onToggleReflow: () -> Unit,
+    onEnterFullscreen: () -> Unit,
     onOpenTypography: () -> Unit,
-    onToggleFavorite: () -> Unit,
     onRequestClose: () -> Unit
 ) {
     val extra = LocalDulosColors.current
     val isReflowActive = viewMode == ReaderViewMode.REFLOW
 
     Surface(
-        color = extra.toolbarSurface.copy(alpha = 0.97f),
-        shadowElevation = 3.dp
+        color = extra.toolbarSurface,
+        shadowElevation = 2.dp
     ) {
         Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBackToLibrary) {
@@ -404,46 +438,42 @@ private fun ReaderTopBar(
                     modifier = Modifier.weight(1f)
                 )
 
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
 
                 // Star Feature Button: Very prominent "A+ Reflujo" pill toggle
                 Surface(
                     onClick = onToggleReflow,
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = if (isReflowActive) extra.accent else extra.accentContainer,
                     border = BorderStroke(
                         width = 1.dp,
                         color = extra.accent
                     )
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = if (isReflowActive) "Clásico" else "A+ Reflujo",
-                            color = if (isReflowActive) Color.White else extra.onAccentContainer,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        )
-                    }
+                    Text(
+                        text = if (isReflowActive) "Clásico" else "A+ Reflujo",
+                        color = if (isReflowActive) Color.White else extra.onAccentContainer,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                    )
                 }
 
-                // Typography / Theme / Brightness settings button
-                IconButton(onClick = onOpenTypography) {
+                // Fullscreen (Text-Only) button
+                IconButton(onClick = onEnterFullscreen) {
                     Icon(
-                        imageVector = Icons.Rounded.TextFields,
-                        contentDescription = "Tipografía, tema y brillo",
+                        imageVector = Icons.Rounded.Fullscreen,
+                        contentDescription = "Pantalla completa (solo texto)",
                         tint = extra.readerText
                     )
                 }
 
-                IconButton(onClick = onToggleFavorite) {
+                // Typography / Borders / Theme / Brightness settings button
+                IconButton(onClick = onOpenTypography) {
                     Icon(
-                        imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                        contentDescription = "Favorito",
-                        tint = if (isFavorite) Color(0xFFD99A00) else extra.readerText
+                        imageVector = Icons.Rounded.TextFields,
+                        contentDescription = "Presentación, tipografía y brillo",
+                        tint = extra.readerText
                     )
                 }
 
@@ -465,8 +495,14 @@ private fun ReaderTopBar(
 private fun ReaderBottomBar(
     currentPage: Int,
     pageCount: Int,
+    viewMode: ReaderViewMode,
+    pageFitMode: PageFitMode,
+    fontSizeSp: Float,
     isBookmarked: Boolean,
     hasActiveSearch: Boolean,
+    onDecreaseFont: () -> Unit,
+    onIncreaseFont: () -> Unit,
+    onTogglePageFitMode: () -> Unit,
     onJumpPageClick: () -> Unit,
     onSliderPageChange: (Int) -> Unit,
     onSearchClick: () -> Unit,
@@ -475,10 +511,11 @@ private fun ReaderBottomBar(
     onShareCurrentPage: () -> Unit
 ) {
     val extra = LocalDulosColors.current
+    val showingEdges = pageFitMode == PageFitMode.SHOW_EDGES
 
     Surface(
-        color = extra.toolbarSurface.copy(alpha = 0.96f),
-        shadowElevation = 4.dp
+        color = extra.toolbarSurface,
+        shadowElevation = 3.dp
     ) {
         Column(
             modifier = Modifier
@@ -486,6 +523,82 @@ private fun ReaderBottomBar(
                 .navigationBarsPadding()
         ) {
             HorizontalDivider(color = extra.subtleBorder)
+
+            // Compact inline A-/A+ and Fit/Show-Edges bar when in Reflow mode (zero overlap!)
+            if (viewMode == ReaderViewMode.REFLOW) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            color = extra.accentContainer,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.clickable(onClick = onDecreaseFont)
+                        ) {
+                            Text(
+                                text = "A-",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = extra.onAccentContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        Text(
+                            text = "${fontSizeSp.roundToInt()}sp",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = extra.readerText
+                        )
+                        Surface(
+                            color = extra.accentContainer,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.clickable(onClick = onIncreaseFont)
+                        ) {
+                            Text(
+                                text = "A+",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = extra.onAccentContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    // One-tap toggle between "Ajustar a pantalla" and "Mostrar bordes"
+                    Surface(
+                        onClick = onTogglePageFitMode,
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (showingEdges) extra.accentContainer else extra.paperBackground,
+                        border = BorderStroke(1.dp, if (showingEdges) extra.accent else extra.subtleBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (showingEdges) Icons.Rounded.AspectRatio else Icons.Rounded.FitScreen,
+                                contentDescription = null,
+                                tint = if (showingEdges) extra.onAccentContainer else extra.readerText,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (showingEdges) "Bordes visibles" else "Ajustado",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (showingEdges) extra.onAccentContainer else extra.readerText
+                            )
+                        }
+                    }
+                }
+            }
 
             if (pageCount > 1) {
                 Slider(
@@ -499,7 +612,7 @@ private fun ReaderBottomBar(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(28.dp)
+                        .height(26.dp)
                         .padding(horizontal = 16.dp)
                 )
             }
@@ -507,11 +620,11 @@ private fun ReaderBottomBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Page indicator (e.g., 12 / 340) — tap to jump to page
+                // Page indicator (e.g., 19 / 59) — tap to jump to page
                 Surface(
                     color = extra.paperBackground,
                     shape = RoundedCornerShape(10.dp),
@@ -523,14 +636,23 @@ private fun ReaderBottomBar(
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = extra.readerText,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
+                    if (viewMode == ReaderViewMode.CLASSIC) {
+                        IconButton(onClick = onTogglePageFitMode) {
+                            Icon(
+                                imageVector = if (showingEdges) Icons.Rounded.AspectRatio else Icons.Rounded.FitScreen,
+                                contentDescription = if (showingEdges) "Mostrar bordes activo" else "Ajustar a pantalla",
+                                tint = if (showingEdges) extra.accent else extra.readerText
+                            )
+                        }
+                    }
                     IconButton(onClick = onSearchClick) {
                         Icon(
                             imageVector = Icons.Rounded.Search,

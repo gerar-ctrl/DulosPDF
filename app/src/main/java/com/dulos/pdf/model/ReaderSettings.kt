@@ -42,6 +42,22 @@ enum class TextAlignmentMode(val id: String, val label: String) {
     }
 }
 
+/**
+ * Controls how content fits the screen width:
+ * - FIT_SCREEN: Reflows/fits cleanly inside the mobile viewport with no horizontal overflow.
+ * - SHOW_EDGES: Preserves full width/margins/wide tables with horizontal panning & visible edges
+ *               so content wider than the screen is never clipped.
+ */
+enum class PageFitMode(val id: String, val label: String) {
+    FIT_SCREEN("fit_screen", "Ajustar a pantalla"),
+    SHOW_EDGES("show_edges", "Mostrar bordes");
+
+    companion object {
+        fun fromId(id: String?): PageFitMode =
+            entries.firstOrNull { it.id == id } ?: FIT_SCREEN
+    }
+}
+
 data class DocumentReadingState(
     val uriString: String,
     val displayName: String = "",
@@ -50,6 +66,7 @@ data class DocumentReadingState(
     val lastPage: Int = 0,
     val viewMode: ReaderViewMode = ReaderViewMode.CLASSIC,
     val classicScrollMode: ClassicScrollMode = ClassicScrollMode.CONTINUOUS,
+    val pageFitMode: PageFitMode = PageFitMode.FIT_SCREEN,
     val fontSizeSp: Float = DEFAULT_FONT_SIZE_SP,
     val fontId: String = DEFAULT_FONT_ID,
     val lineHeightMultiplier: Float = DEFAULT_LINE_HEIGHT,

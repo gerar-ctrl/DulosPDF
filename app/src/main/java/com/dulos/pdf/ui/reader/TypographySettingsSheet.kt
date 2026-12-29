@@ -23,10 +23,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatAlignLeft
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.FitScreen
 import androidx.compose.material.icons.rounded.FormatAlignJustify
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -50,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dulos.pdf.model.ClassicScrollMode
 import com.dulos.pdf.model.DocumentReadingState
+import com.dulos.pdf.model.PageFitMode
 import com.dulos.pdf.model.ReadingTheme
 import com.dulos.pdf.model.TextAlignmentMode
 import com.dulos.pdf.ui.theme.LocalDulosColors
@@ -57,15 +63,17 @@ import com.dulos.pdf.ui.theme.ReadingFonts
 import kotlin.math.roundToInt
 
 /**
- * Rich bottom sheet for configuring Dulos PDF's typography (A-/A+ 12-36sp, 9 offline fonts,
- * line spacing, margins, alignment), Light/Sepia/Dark theme, independent local brightness,
- * and Classic continuous vs single-page scroll mode.
+ * Rich bottom sheet for configuring presentation (Fullscreen text-only, Show Edges vs Fit Screen),
+ * typography (A-/A+ 12-36sp, 9 offline fonts, line spacing, margins, alignment),
+ * Light/Sepia/Dark theme, independent local brightness, and Classic scroll mode.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TypographySettingsSheet(
     state: ReaderUiState,
     onDismiss: () -> Unit,
+    onEnterFullscreen: () -> Unit,
+    onPageFitModeChange: (PageFitMode) -> Unit,
     onDecreaseFont: () -> Unit,
     onIncreaseFont: () -> Unit,
     onFontSizeChange: (Float) -> Unit,
@@ -95,10 +103,75 @@ fun TypographySettingsSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                text = "Lectura, Tipografía y Pantalla",
+                text = "Presentación, Tipografía y Pantalla",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
+
+            // 0. Presentation mode: Fullscreen (Text-Only) & Fit vs Show Edges
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Presentación de lectura",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = extra.readerSecondaryText
+                )
+
+                Button(
+                    onClick = {
+                        onDismiss()
+                        onEnterFullscreen()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = extra.accent),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Fullscreen, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Pantalla completa (solo texto, sin barras)")
+                }
+
+                Text(
+                    text = "Bordes y contenido ancho",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = extra.readerSecondaryText
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = state.pageFitMode == PageFitMode.FIT_SCREEN,
+                        onClick = { onPageFitModeChange(PageFitMode.FIT_SCREEN) },
+                        label = { Text("Ajustar a pantalla") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.FitScreen, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = state.pageFitMode == PageFitMode.SHOW_EDGES,
+                        onClick = { onPageFitModeChange(PageFitMode.SHOW_EDGES) },
+                        label = { Text("Mostrar bordes") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.AspectRatio, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Text(
+                    text = if (state.pageFitMode == PageFitMode.SHOW_EDGES) {
+                        "Desliza horizontalmente para ver los bordes, tablas y márgenes que exceden el ancho de la pantalla."
+                    } else {
+                        "Todo el texto se adapta exactamente al ancho de tu pantalla sin desplazamiento horizontal."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = extra.readerSecondaryText
+                )
+            }
+
+            HorizontalDivider(color = extra.subtleBorder)
 
             // 1. Theme selector: Claro / Sepia / Oscuro
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

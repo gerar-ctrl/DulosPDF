@@ -9,6 +9,7 @@ import com.dulos.pdf.engine.PdfPageRenderer
 import com.dulos.pdf.engine.PdfTextExtractor
 import com.dulos.pdf.model.ClassicScrollMode
 import com.dulos.pdf.model.DocumentReadingState
+import com.dulos.pdf.model.PageFitMode
 import com.dulos.pdf.model.ReaderViewMode
 import com.dulos.pdf.model.ReadingTheme
 import com.dulos.pdf.model.ReflowPageContent
@@ -33,6 +34,8 @@ data class ReaderUiState(
     val pageJumpToken: Long = 0L,
     val viewMode: ReaderViewMode = ReaderViewMode.CLASSIC,
     val classicScrollMode: ClassicScrollMode = ClassicScrollMode.CONTINUOUS,
+    val pageFitMode: PageFitMode = PageFitMode.FIT_SCREEN,
+    val isFullscreen: Boolean = false,
     val fontSizeSp: Float = DocumentReadingState.DEFAULT_FONT_SIZE_SP,
     val fontId: String = DocumentReadingState.DEFAULT_FONT_ID,
     val lineHeightMultiplier: Float = DocumentReadingState.DEFAULT_LINE_HEIGHT,
@@ -154,6 +157,8 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                     pageJumpToken = System.nanoTime(),
                     viewMode = restoredMode,
                     classicScrollMode = savedState.classicScrollMode,
+                    pageFitMode = savedState.pageFitMode,
+                    isFullscreen = false,
                     fontSizeSp = savedState.fontSizeSp,
                     fontId = savedState.fontId,
                     lineHeightMultiplier = savedState.lineHeightMultiplier,
@@ -244,6 +249,27 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
         scheduleSave()
+    }
+
+    fun setPageFitMode(mode: PageFitMode) {
+        _uiState.update { it.copy(pageFitMode = mode) }
+        scheduleSave()
+    }
+
+    fun togglePageFitMode() {
+        val next = when (_uiState.value.pageFitMode) {
+            PageFitMode.FIT_SCREEN -> PageFitMode.SHOW_EDGES
+            PageFitMode.SHOW_EDGES -> PageFitMode.FIT_SCREEN
+        }
+        setPageFitMode(next)
+    }
+
+    fun toggleFullscreen() {
+        _uiState.update { it.copy(isFullscreen = !it.isFullscreen) }
+    }
+
+    fun setFullscreen(enabled: Boolean) {
+        _uiState.update { it.copy(isFullscreen = enabled) }
     }
 
     fun increaseFontSize() {
@@ -418,6 +444,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                 state.viewMode
             },
             classicScrollMode = state.classicScrollMode,
+            pageFitMode = state.pageFitMode,
             fontSizeSp = state.fontSizeSp,
             fontId = state.fontId,
             lineHeightMultiplier = state.lineHeightMultiplier,

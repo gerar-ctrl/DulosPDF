@@ -5,6 +5,7 @@ enum class ReflowBlockType {
     HEADING_2,
     PARAGRAPH,
     BULLET_ITEM,
+    TABLE_ROW,
     CODE_OR_QUOTE
 }
 
