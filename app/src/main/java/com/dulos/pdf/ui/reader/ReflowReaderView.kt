@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,14 +26,10 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DocumentScanner
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -111,10 +105,7 @@ fun ReflowReaderView(
     onNextPage: () -> Unit,
     onOpenScannedZoom: () -> Unit,
     onReturnToClassic: () -> Unit,
-    onCopyText: (String) -> Unit,
-    onShareText: (String) -> Unit,
     onSelectPortion: (String) -> Unit,
-    onAskGemini: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val extra = LocalDulosColors.current
@@ -211,10 +202,7 @@ fun ReflowReaderView(
                         },
                         onOpenScannedZoom = onOpenScannedZoom,
                         onReturnToClassic = onReturnToClassic,
-                        onCopyText = onCopyText,
-                        onShareText = onShareText,
-                        onSelectPortion = onSelectPortion,
-                        onAskGemini = onAskGemini
+                        onSelectPortion = onSelectPortion
                     )
                 }
             }
@@ -241,10 +229,7 @@ fun ReflowReaderView(
                 onNextPage = onNextPage,
                 onOpenScannedZoom = onOpenScannedZoom,
                 onReturnToClassic = onReturnToClassic,
-                onCopyText = onCopyText,
-                onShareText = onShareText,
-                onSelectPortion = onSelectPortion,
-                onAskGemini = onAskGemini
+                onSelectPortion = onSelectPortion
             )
         }
     }
@@ -272,15 +257,11 @@ private fun ReflowSinglePageBody(
     onNextPage: () -> Unit,
     onOpenScannedZoom: () -> Unit,
     onReturnToClassic: () -> Unit,
-    onCopyText: (String) -> Unit,
-    onShareText: (String) -> Unit,
-    onSelectPortion: (String) -> Unit,
-    onAskGemini: (String) -> Unit
+    onSelectPortion: (String) -> Unit
 ) {
     val extra = LocalDulosColors.current
     val listState = rememberLazyListState()
     val horizontalScrollState = rememberScrollState()
-    var focusedBlockId by remember(pageIndex) { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(pageIndex) {
         listState.scrollToItem(0)
@@ -338,143 +319,87 @@ private fun ReflowSinglePageBody(
                         shadowElevation = if (isFullscreen || isBookFlipMode) 0.dp else 2.dp,
                         modifier = Modifier.width(showEdgesCanvasWidth)
                     ) {
-                        SelectionContainer {
-                            LazyColumn(
-                                state = listState,
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(
-                                    top = 20.dp,
-                                    bottom = 24.dp,
-                                    start = marginDp.dp,
-                                    end = marginDp.dp
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(blockSpacing)
-                            ) {
-                                items(
-                                    items = content.blocks,
-                                    key = { "edge_p${pageIndex}_b${it.id}" }
-                                ) { block ->
-                                    val isSelected = focusedBlockId == block.id
-                                    ReflowTextBlockItem(
-                                        block = block,
-                                        fontFamily = fontFamily,
-                                        fontSizeSp = fontSizeSp,
-                                        lineHeightMultiplier = lineHeightMultiplier,
-                                        textAlignment = textAlignment,
-                                        searchQuery = searchQuery,
-                                        showEdgesMode = true,
-                                        showQuickActions = isSelected,
-                                        onSingleTap = {
-                                            if (focusedBlockId != null) {
-                                                focusedBlockId = null
-                                            } else {
-                                                onToggleFullscreen()
-                                            }
-                                        },
-                                        onLongPress = {
-                                            focusedBlockId = if (isSelected) null else block.id
-                                        },
-                                        onCopyParagraph = {
-                                            onCopyText(block.text)
-                                            focusedBlockId = null
-                                        },
-                                        onShareParagraph = {
-                                            onShareText(block.text)
-                                            focusedBlockId = null
-                                        },
-                                        onSelectPortionParagraph = {
-                                            onSelectPortion(block.text)
-                                            focusedBlockId = null
-                                        },
-                                        onAskGeminiParagraph = {
-                                            onAskGemini(block.text)
-                                            focusedBlockId = null
-                                        }
-                                    )
-                                }
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                top = 20.dp,
+                                bottom = 24.dp,
+                                start = marginDp.dp,
+                                end = marginDp.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(blockSpacing)
+                        ) {
+                            items(
+                                items = content.blocks,
+                                key = { "edge_p${pageIndex}_b${it.id}" }
+                            ) { block ->
+                                ReflowTextBlockItem(
+                                    block = block,
+                                    fontFamily = fontFamily,
+                                    fontSizeSp = fontSizeSp,
+                                    lineHeightMultiplier = lineHeightMultiplier,
+                                    textAlignment = textAlignment,
+                                    searchQuery = searchQuery,
+                                    showEdgesMode = true,
+                                    onSingleTap = onToggleFullscreen,
+                                    onLongPress = { onSelectPortion(block.text) }
+                                )
+                            }
 
-                                item(key = "edge_footer_$pageIndex") {
-                                    ReflowPageFooter(
-                                        pageIndex = pageIndex,
-                                        pageCount = pageCount,
-                                        minimal = isFullscreen || isBookFlipMode,
-                                        isBookFlipMode = isBookFlipMode,
-                                        onPreviousPage = onPreviousPage,
-                                        onNextPage = onNextPage
-                                    )
-                                }
+                            item(key = "edge_footer_$pageIndex") {
+                                ReflowPageFooter(
+                                    pageIndex = pageIndex,
+                                    pageCount = pageCount,
+                                    minimal = isFullscreen || isBookFlipMode,
+                                    isBookFlipMode = isBookFlipMode,
+                                    onPreviousPage = onPreviousPage,
+                                    onNextPage = onNextPage
+                                )
                             }
                         }
                     }
                 }
             } else {
-                SelectionContainer {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(extra.paperBackground),
-                        contentPadding = PaddingValues(
-                            top = if (isFullscreen) 18.dp else 16.dp,
-                            bottom = 24.dp,
-                            start = marginDp.dp,
-                            end = marginDp.dp
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(blockSpacing)
-                    ) {
-                        items(
-                            items = content.blocks,
-                            key = { "fit_p${pageIndex}_b${it.id}" }
-                        ) { block ->
-                            val isSelected = focusedBlockId == block.id
-                            ReflowTextBlockItem(
-                                block = block,
-                                fontFamily = fontFamily,
-                                fontSizeSp = fontSizeSp,
-                                lineHeightMultiplier = lineHeightMultiplier,
-                                textAlignment = textAlignment,
-                                searchQuery = searchQuery,
-                                showEdgesMode = false,
-                                showQuickActions = isSelected,
-                                onSingleTap = {
-                                    if (focusedBlockId != null) {
-                                        focusedBlockId = null
-                                    } else {
-                                        onToggleFullscreen()
-                                    }
-                                },
-                                onLongPress = {
-                                    focusedBlockId = if (isSelected) null else block.id
-                                },
-                                onCopyParagraph = {
-                                    onCopyText(block.text)
-                                    focusedBlockId = null
-                                },
-                                onShareParagraph = {
-                                    onShareText(block.text)
-                                    focusedBlockId = null
-                                },
-                                onSelectPortionParagraph = {
-                                    onSelectPortion(block.text)
-                                    focusedBlockId = null
-                                },
-                                onAskGeminiParagraph = {
-                                    onAskGemini(block.text)
-                                    focusedBlockId = null
-                                }
-                            )
-                        }
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(extra.paperBackground),
+                    contentPadding = PaddingValues(
+                        top = if (isFullscreen) 18.dp else 16.dp,
+                        bottom = 24.dp,
+                        start = marginDp.dp,
+                        end = marginDp.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(blockSpacing)
+                ) {
+                    items(
+                        items = content.blocks,
+                        key = { "fit_p${pageIndex}_b${it.id}" }
+                    ) { block ->
+                        ReflowTextBlockItem(
+                            block = block,
+                            fontFamily = fontFamily,
+                            fontSizeSp = fontSizeSp,
+                            lineHeightMultiplier = lineHeightMultiplier,
+                            textAlignment = textAlignment,
+                            searchQuery = searchQuery,
+                            showEdgesMode = false,
+                            onSingleTap = onToggleFullscreen,
+                            onLongPress = { onSelectPortion(block.text) }
+                        )
+                    }
 
-                        item(key = "fit_footer_$pageIndex") {
-                            ReflowPageFooter(
-                                pageIndex = pageIndex,
-                                pageCount = pageCount,
-                                minimal = isFullscreen || isBookFlipMode,
-                                isBookFlipMode = isBookFlipMode,
-                                onPreviousPage = onPreviousPage,
-                                onNextPage = onNextPage
-                            )
-                        }
+                    item(key = "fit_footer_$pageIndex") {
+                        ReflowPageFooter(
+                            pageIndex = pageIndex,
+                            pageCount = pageCount,
+                            minimal = isFullscreen || isBookFlipMode,
+                            isBookFlipMode = isBookFlipMode,
+                            onPreviousPage = onPreviousPage,
+                            onNextPage = onNextPage
+                        )
                     }
                 }
             }
@@ -559,7 +484,7 @@ private fun ReflowPageFooter(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ReflowTextBlockItem(
     block: ReflowBlock,
@@ -569,13 +494,8 @@ private fun ReflowTextBlockItem(
     textAlignment: TextAlignmentMode,
     searchQuery: String,
     showEdgesMode: Boolean,
-    showQuickActions: Boolean,
     onSingleTap: () -> Unit,
-    onLongPress: () -> Unit,
-    onCopyParagraph: () -> Unit,
-    onShareParagraph: () -> Unit,
-    onSelectPortionParagraph: () -> Unit,
-    onAskGeminiParagraph: () -> Unit
+    onLongPress: () -> Unit
 ) {
     val extra = LocalDulosColors.current
 
@@ -625,15 +545,6 @@ private fun ReflowTextBlockItem(
                 onClick = onSingleTap,
                 onLongClick = onLongPress
             )
-            .let { mod ->
-                if (showQuickActions) {
-                    mod
-                        .background(extra.accentContainer.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
-                        .padding(8.dp)
-                } else {
-                    mod
-                }
-            }
     ) {
         if (block.type == ReflowBlockType.TABLE_ROW) {
             val cells = remember(block.text) {
@@ -696,69 +607,6 @@ private fun ReflowTextBlockItem(
                     .fillMaxWidth()
                     .padding(start = startPadding)
             )
-        }
-
-        if (showQuickActions) {
-            FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Surface(
-                    onClick = onAskGeminiParagraph,
-                    shape = RoundedCornerShape(10.dp),
-                    color = extra.accentContainer,
-                    border = BorderStroke(1.dp, extra.accent.copy(alpha = 0.55f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = extra.onAccentContainer,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Gemini",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = extra.onAccentContainer
-                        )
-                    }
-                }
-                TextButton(onClick = onSelectPortionParagraph) {
-                    Icon(
-                        imageVector = Icons.Rounded.Share,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text("Seleccionar / WhatsApp")
-                }
-                TextButton(onClick = onCopyParagraph) {
-                    Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text("Copiar")
-                }
-                TextButton(onClick = onShareParagraph) {
-                    Icon(
-                        imageVector = Icons.Rounded.Share,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text("Compartir")
-                }
-            }
         }
     }
 }

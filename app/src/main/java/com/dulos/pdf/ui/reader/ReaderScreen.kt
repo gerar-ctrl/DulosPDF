@@ -170,14 +170,6 @@ fun ReaderScreen(
         }
     }
 
-    val shareToWhatsApp: (String) -> Unit = { text ->
-        shareTextToWhatsApp(
-            context = context,
-            documentTitle = Formatters.cleanPdfTitle(state.documentTitle),
-            text = text
-        )
-    }
-
     val openShareSelectSheet: (String?) -> Unit = { preselected ->
         initialShareText = preselected
         onEnsurePageTextLoaded()
@@ -218,7 +210,10 @@ fun ReaderScreen(
                     onSetFullscreen(true)
                     Toast.makeText(context, "Pantalla completa: toca el texto para volver a mostrar controles", Toast.LENGTH_SHORT).show()
                 },
-                onOpenTypography = { showTypographySheet = true },
+                onOpenTypography = {
+                    onEnsurePageTextLoaded()
+                    showTypographySheet = true
+                },
                 onRequestClose = onRequestTopRightClose
             )
         }
@@ -325,10 +320,7 @@ fun ReaderScreen(
                                 onNextPage = { onJumpToPage(state.currentPage + 1) },
                                 onOpenScannedZoom = onOpenScannedZoom,
                                 onReturnToClassic = onReturnToClassic,
-                                onCopyText = copyToClipboard,
-                                onShareText = shareText,
                                 onSelectPortion = { portion -> openShareSelectSheet(portion) },
-                                onAskGemini = { paragraph -> geminiParagraph = paragraph },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -467,7 +459,6 @@ fun ReaderScreen(
                 initialShareText = null
             },
             onCopyText = copyToClipboard,
-            onShareToWhatsApp = shareToWhatsApp,
             onShareText = shareText,
             onAskGemini = { selectedText -> geminiParagraph = selectedText }
         )

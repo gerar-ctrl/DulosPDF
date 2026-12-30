@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,11 +51,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dulos.pdf.model.ClassicScrollMode
@@ -121,6 +124,15 @@ fun TypographySettingsSheet(
                     modifier = Modifier.weight(1f)
                 )
             }
+            HorizontalDivider(color = extra.subtleBorder)
+
+            // Pinned live text preview so the user sees font, size, spacing, margins, alignment, and theme changes in real time
+            LiveTextPreviewCard(
+                state = state,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            )
             HorizontalDivider(color = extra.subtleBorder)
 
             Column(
@@ -569,6 +581,87 @@ private fun ThemeSwatchCard(
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 style = MaterialTheme.typography.labelLarge
             )
+        }
+    }
+}
+
+@Composable
+private fun LiveTextPreviewCard(
+    state: ReaderUiState,
+    modifier: Modifier = Modifier
+) {
+    val extra = LocalDulosColors.current
+    val fontOption = remember(state.fontId) { ReadingFonts.findById(state.fontId) }
+    val previewSample = remember(state.currentPage, state.reflowPages, state.reflowContent) {
+        val pageContent = state.reflowPages[state.currentPage]
+            ?: state.reflowContent?.takeIf { it.pageIndex == state.currentPage }
+        val extracted = pageContent?.blocks
+            ?.asSequence()
+            ?.map { it.text.trim() }
+            ?.filter { it.length >= 24 }
+            ?.take(2)
+            ?.joinToString(" ")
+            ?.take(240)
+            ?.trim()
+        if (!extracted.isNullOrBlank()) {
+            extracted
+        } else {
+            "La lectura clara y cómoda transforma cada página en una experiencia agradable. Ajusta el tamaño, la tipografía, el interlineado y los márgenes a tu gusto."
+        }
+    }
+
+    val textAlign = if (state.textAlignment == TextAlignmentMode.JUSTIFY) {
+        TextAlign.Justify
+    } else {
+        TextAlign.Start
+    }
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Vista previa en vivo",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = extra.accent
+            )
+            Text(
+                text = "${fontOption.displayName} · ${state.fontSizeSp.roundToInt()}sp · ${String.format("%.2fx", state.lineHeightMultiplier)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = extra.readerSecondaryText
+            )
+        }
+
+        Surface(
+            color = extra.paperBackground,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, extra.subtleBorder),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 76.dp, max = 140.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = state.marginDp.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = previewSample,
+                    fontFamily = fontOption.fontFamily,
+                    fontSize = state.fontSizeSp.sp,
+                    lineHeight = (state.fontSizeSp * state.lineHeightMultiplier).sp,
+                    color = extra.readerText,
+                    textAlign = textAlign,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }

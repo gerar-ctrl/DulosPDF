@@ -1,5 +1,10 @@
 package com.dulos.pdf.ui.reader
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +31,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkAdd
@@ -64,9 +68,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dulos.pdf.model.ReflowPageContent
@@ -671,7 +677,6 @@ fun ShareAndSelectTextSheet(
     initialSelectedText: String?,
     onDismiss: () -> Unit,
     onCopyText: (String) -> Unit,
-    onShareToWhatsApp: (String) -> Unit,
     onShareText: (String) -> Unit,
     onAskGemini: (String) -> Unit
 ) {
@@ -684,43 +689,54 @@ fun ShareAndSelectTextSheet(
 
     var selectedBlockIds by remember(pageNumber, initialSelectedText, blocks.size) {
         mutableStateOf(
-            when {
-                !initialSelectedText.isNullOrBlank() -> {
-                    val matching = blocks.firstOrNull { it.text.trim() == initialSelectedText.trim() }
-                    if (matching != null) setOf(matching.id) else emptySet()
-                }
-                blocks.isNotEmpty() -> blocks.map { it.id }.toSet()
-                else -> emptySet()
+            if (!initialSelectedText.isNullOrBlank()) {
+                val matching = blocks.firstOrNull { it.text.trim() == initialSelectedText.trim() }
+                if (matching != null) setOf(matching.id) else emptySet()
+            } else {
+                emptySet()
             }
         )
     }
 
-    var customPortion by remember(pageNumber, initialSelectedText) {
+    var textFieldValue by remember(pageNumber, initialSelectedText) {
+        val initial = initialSelectedText?.trim().orEmpty()
         mutableStateOf(
-            initialSelectedText?.trim()
-                ?: content?.rawText?.trim().orEmpty()
+            TextFieldValue(
+                text = initial,
+                selection = TextRange(initial.length)
+            )
         )
-    }
-
-    // Populate customPortion once async page extraction finishes (e.g. when opened from Classic mode)
-    LaunchedEffect(content?.rawText) {
-        if (customPortion.isBlank() && initialSelectedText.isNullOrBlank()) {
-            val extracted = content?.rawText?.trim().orEmpty()
-            if (extracted.isNotBlank()) {
-                selectedBlockIds = blocks.map { it.id }.toSet()
-                customPortion = extracted
-            }
-        }
     }
 
     fun syncTextFromSelectedBlocks(ids: Set<Int>) {
         selectedBlockIds = ids
-        customPortion = blocks
+        val joined = blocks
             .filter { ids.contains(it.id) }
             .joinToString("\n\n") { it.text.trim() }
+        textFieldValue = TextFieldValue(
+            text = joined,
+            selection = TextRange(joined.length)
+        )
     }
 
-    val activeText = customPortion.trim()
+    fun clearSelection() {
+        selectedBlockIds = emptySet()
+        textFieldValue = TextFieldValue("")
+    }
+
+    val highlightedSubstring = remember(textFieldValue) {
+        val sel = textFieldValue.selection
+        if (!sel.collapsed) {
+            val start = sel.min.coerceIn(0, textFieldValue.text.length)
+            val end = sel.max.coerceIn(start, textFieldValue.text.length)
+            textFieldValue.text.substring(start, end).trim()
+        } else {
+            ""
+        }
+    }
+
+    val activeText = highlightedSubstring.ifBlank { textFieldValue.text.trim() }
+    val hasSelection = activeText.isNotBlank()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -745,13 +761,13 @@ fun ShareAndSelectTextSheet(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Seleccionar y compartir texto",
+                        text = "Seleccionar texto",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = extra.readerText
                     )
                     Text(
-                        text = "Página $pageNumber · Toca secciones o edita una porción",
+                        text = "Página $pageNumber · Toca para seleccionar o deseleccionar",
                         style = MaterialTheme.typography.labelSmall,
                         color = extra.readerSecondaryText
                     )
@@ -821,7 +837,7 @@ fun ShareAndSelectTextSheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Secciones de la página (${selectedBlockIds.size}/${blocks.size})",
+                                    text = "Secciones (${selectedBlockIds.size}/${blocks.size})",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = extra.readerSecondaryText
                                 )
@@ -829,12 +845,13 @@ fun ShareAndSelectTextSheet(
                                     TextButton(
                                         onClick = { syncTextFromSelectedBlocks(blocks.map { it.id }.toSet()) }
                                     ) {
-                                        Text("Todo", color = extra.accent)
+                                        Text("Seleccionar todo", color = extra.accent)
                                     }
                                     TextButton(
-                                        onClick = { syncTextFromSelectedBlocks(emptySet()) }
+                                        onClick = { clearSelection() },
+                                        enabled = hasSelection || selectedBlockIds.isNotEmpty()
                                     ) {
-                                        Text("Limpiar")
+                                        Text("Deseleccionar")
                                     }
                                 }
                             }
@@ -880,7 +897,7 @@ fun ShareAndSelectTextSheet(
                                                 text = block.text.trim(),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = extra.readerText,
-                                                maxLines = 3,
+                                                maxLines = 4,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f)
                                             )
@@ -890,102 +907,139 @@ fun ShareAndSelectTextSheet(
                             }
                         }
 
-                        OutlinedTextField(
-                            value = customPortion,
-                            onValueChange = { customPortion = it },
-                            label = { Text("Porción exacta a compartir o consultar") },
-                            placeholder = { Text("Selecciona secciones arriba o recorta aquí el texto exacto…") },
-                            minLines = 3,
-                            maxLines = 6,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        // Primary Gemini round-trip action (10+ well-explained examples)
-                        Button(
-                            onClick = {
-                                if (activeText.isNotBlank()) {
-                                    onDismiss()
-                                    onAskGemini(activeText)
-                                }
-                            },
-                            enabled = activeText.isNotBlank(),
-                            colors = ButtonDefaults.buttonColors(containerColor = extra.accent),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                        if (textFieldValue.text.isNotEmpty()) {
+                            OutlinedTextField(
+                                value = textFieldValue,
+                                onValueChange = { textFieldValue = it },
+                                label = { Text("Parte seleccionada (puedes resaltar o recortar)") },
+                                minLines = 3,
+                                maxLines = 6,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Explicar en Gemini (10+ ejemplos)")
+
+                            if (highlightedSubstring.isNotBlank()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Se usará solo el fragmento resaltado (${highlightedSubstring.length} car.)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = extra.accent
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            textFieldValue = textFieldValue.copy(
+                                                selection = TextRange(textFieldValue.text.length)
+                                            )
+                                        }
+                                    ) {
+                                        Text("Quitar resaltado")
+                                    }
+                                }
+                            }
                         }
 
-                        // Direct WhatsApp + Share anywhere + Copy
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        // Show Copiar, Compartir, and Gemini ONLY once the user has selected text
+                        AnimatedVisibility(
+                            visible = hasSelection,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically()
                         ) {
-                            OutlinedButton(
-                                onClick = {
-                                    if (activeText.isNotBlank()) {
-                                        onDismiss()
-                                        onShareToWhatsApp(activeText)
-                                    }
-                                },
-                                enabled = activeText.isNotBlank(),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1.15f)
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Send,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text("WhatsApp", maxLines = 1)
-                            }
+                                HorizontalDivider(color = extra.subtleBorder)
 
-                            OutlinedButton(
-                                onClick = {
-                                    if (activeText.isNotBlank()) {
-                                        onDismiss()
-                                        onShareText(activeText)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Opciones para tu selección",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = extra.readerText
+                                    )
+                                    TextButton(onClick = { clearSelection() }) {
+                                        Text("Deseleccionar", color = extra.readerSecondaryText)
                                     }
-                                },
-                                enabled = activeText.isNotBlank(),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1.1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Share,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text("Compartir", maxLines = 1)
-                            }
+                                }
 
-                            OutlinedButton(
-                                onClick = {
-                                    if (activeText.isNotBlank()) {
-                                        onCopyText(activeText)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (activeText.isNotBlank()) {
+                                                onCopyText(activeText)
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentCopy,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Copiar", maxLines = 1)
                                     }
-                                },
-                                enabled = activeText.isNotBlank(),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(0.95f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ContentCopy,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Copiar", maxLines = 1)
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (activeText.isNotBlank()) {
+                                                onDismiss()
+                                                onShareText(activeText)
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1.1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Share,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Compartir", maxLines = 1)
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            if (activeText.isNotBlank()) {
+                                                onDismiss()
+                                                onAskGemini(activeText)
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = extra.accent),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Gemini", maxLines = 1)
+                                    }
+                                }
                             }
+                        }
+
+                        if (!hasSelection) {
+                            Text(
+                                text = "Toca una o más secciones de arriba para seleccionar texto. Al seleccionar aparecerán las opciones Copiar, Compartir y Gemini.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = extra.readerSecondaryText
+                            )
                         }
 
                         Spacer(modifier = Modifier.height(8.dp))
