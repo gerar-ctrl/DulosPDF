@@ -2,12 +2,14 @@ package com.dulos.pdf.ui.reader
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -36,31 +38,46 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dulos.pdf.engine.PdfPageRenderer
 import com.dulos.pdf.model.ClassicScrollMode
 import com.dulos.pdf.model.PageFitMode
+import com.dulos.pdf.model.PositionedWord
 import com.dulos.pdf.model.ReadingTheme
+import com.dulos.pdf.model.ReflowPageContent
 import com.dulos.pdf.ui.theme.LocalDulosColors
-import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Classic faithful PDF viewer powered by Android's native [PdfRenderer].
@@ -68,6 +85,7 @@ import kotlinx.coroutines.launch
  * - Supports CONTINUOUS ("Deslizar hacia abajo") and BOOK_FLIP ("Hojear como libro" with 3D page-turn + tap zones).
  * - Supports FIT_SCREEN (fits cleanly inside phone width) and SHOW_EDGES
  *   (expanded canvas with visible borders and horizontal scroll to inspect edges/margins outside screen).
+ * - Direct on-page manual finger text selection with native teardrop handles and Android floating toolbar.
  * - Smooth pinch-to-zoom (1x..4x) and double-tap zoom with full edge-to-edge panning.
  */
 @Composable
@@ -80,8 +98,12 @@ fun ClassicPdfView(
     pageFitMode: PageFitMode,
     isFullscreen: Boolean,
     readingTheme: ReadingTheme,
+    reflowPages: Map<Int, ReflowPageContent> = emptyMap(),
     onVisiblePageChanged: (Int) -> Unit,
     onToggleFullscreen: () -> Unit,
+    onCopyText: (String) -> Unit = {},
+    onShareText: (String) -> Unit = {},
+    onAskGemini: (String) -> Unit = {},
     onLongPressPage: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -134,9 +156,6 @@ fun ClassicPdfView(
                         } else {
                             onToggleFullscreen()
                         }
-                    },
-                    onLongPress = {
-                        onLongPressPage()
                     },
                     onDoubleTap = { tapOffset ->
                         if (zoomScale > 1.05f) {
@@ -264,7 +283,12 @@ fun ClassicPdfView(
                             renderWidthPx = renderWidthPx,
                             colorFilter = pageColorFilter,
                             showVisibleBorder = pageFitMode == PageFitMode.SHOW_EDGES,
-                            showPageBadge = !isFullscreen
+                            showPageBadge = !isFullscreen,
+                            positionedWords = reflowPages[pageIndex]?.positionedWords.orEmpty(),
+                            onCopyText = onCopyText,
+                            onShareText = onShareText,
+                            onAskGemini = onAskGemini,
+                            onFallbackLongPress = onLongPressPage
                         )
                     }
                 }
@@ -330,7 +354,12 @@ fun ClassicPdfView(
                                 colorFilter = pageColorFilter,
                                 showVisibleBorder = true,
                                 showPageBadge = !isFullscreen,
-                                fitWithinBounds = false
+                                fitWithinBounds = false,
+                                positionedWords = reflowPages[pageIndex]?.positionedWords.orEmpty(),
+                                onCopyText = onCopyText,
+                                onShareText = onShareText,
+                                onAskGemini = onAskGemini,
+                                onFallbackLongPress = onLongPressPage
                             )
                         }
                     }
@@ -347,7 +376,12 @@ fun ClassicPdfView(
                             colorFilter = pageColorFilter,
                             showVisibleBorder = false,
                             showPageBadge = !isFullscreen,
-                            fitWithinBounds = true
+                            fitWithinBounds = true,
+                            positionedWords = reflowPages[pageIndex]?.positionedWords.orEmpty(),
+                            onCopyText = onCopyText,
+                            onShareText = onShareText,
+                            onAskGemini = onAskGemini,
+                            onFallbackLongPress = onLongPressPage
                         )
                     }
                 }
@@ -365,7 +399,12 @@ private fun PdfPageCard(
     colorFilter: ColorFilter?,
     showVisibleBorder: Boolean,
     showPageBadge: Boolean,
-    fitWithinBounds: Boolean = false
+    fitWithinBounds: Boolean = false,
+    positionedWords: List<PositionedWord> = emptyList(),
+    onCopyText: (String) -> Unit = {},
+    onShareText: (String) -> Unit = {},
+    onAskGemini: (String) -> Unit = {},
+    onFallbackLongPress: () -> Unit = {}
 ) {
     val extra = LocalDulosColors.current
     var aspectRatio by remember(pageIndex) { mutableFloatStateOf(0.707f) }
@@ -418,6 +457,17 @@ private fun PdfPageCard(
                 }
             }
 
+            // Direct on-page manual text selection overlay (teardrop handles + native floating pill)
+            ClassicTextSelectionOverlay(
+                pageIndex = pageIndex,
+                words = positionedWords,
+                accentColor = extra.accent,
+                onCopyText = onCopyText,
+                onShareText = onShareText,
+                onAskGemini = onAskGemini,
+                onFallbackLongPress = onFallbackLongPress
+            )
+
             if (showPageBadge) {
                 Surface(
                     color = Color.Black.copy(alpha = 0.45f),
@@ -436,6 +486,300 @@ private fun PdfPageCard(
             }
         }
     }
+}
+
+@Composable
+private fun ClassicTextSelectionOverlay(
+    pageIndex: Int,
+    words: List<PositionedWord>,
+    accentColor: Color,
+    onCopyText: (String) -> Unit,
+    onShareText: (String) -> Unit,
+    onAskGemini: (String) -> Unit,
+    onFallbackLongPress: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val selectionController = rememberClassicSelectionController()
+
+    var selectionStart by remember(pageIndex) { mutableStateOf<Int?>(null) }
+    var selectionEnd by remember(pageIndex) { mutableStateOf<Int?>(null) }
+    var layoutCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+    val handleRadiusPx = with(density) { 9.dp.toPx() }
+    val handleTouchRadiusPx = with(density) { 36.dp.toPx() }
+
+    fun clearSelection() {
+        selectionStart = null
+        selectionEnd = null
+        selectionController.hide()
+    }
+
+    LaunchedEffect(pageIndex, words) {
+        if (words.isEmpty()) {
+            clearSelection()
+        }
+    }
+
+    LaunchedEffect(selectionStart, selectionEnd, words, layoutCoords) {
+        val start = selectionStart
+        val end = selectionEnd
+        val coords = layoutCoords
+        if (start == null || end == null || words.isEmpty() || coords == null || !coords.isAttached) {
+            selectionController.hide()
+            return@LaunchedEffect
+        }
+        val lo = min(start, end).coerceIn(0, words.lastIndex)
+        val hi = max(start, end).coerceIn(0, words.lastIndex)
+        val selectedWords = words.subList(lo, hi + 1)
+        val selectedText = buildSelectedWordsText(selectedWords)
+        if (selectedText.isBlank()) {
+            selectionController.hide()
+            return@LaunchedEffect
+        }
+
+        val pageW = coords.size.width.toFloat().coerceAtLeast(1f)
+        val pageH = coords.size.height.toFloat().coerceAtLeast(1f)
+        val minX = selectedWords.minOf { it.left } * pageW
+        val minY = selectedWords.minOf { it.top } * pageH
+        val maxX = selectedWords.maxOf { it.right } * pageW
+        val maxY = selectedWords.maxOf { it.bottom } * pageH
+
+        val topLeftWindow = coords.localToWindow(Offset(minX, minY))
+        val bottomRightWindow = coords.localToWindow(Offset(maxX, maxY))
+        val anchorRect = Rect(
+            left = min(topLeftWindow.x, bottomRightWindow.x),
+            top = min(topLeftWindow.y, bottomRightWindow.y),
+            right = max(topLeftWindow.x, bottomRightWindow.x),
+            bottom = max(topLeftWindow.y, bottomRightWindow.y)
+        )
+
+        selectionController.show(
+            rect = anchorRect,
+            onCopy = {
+                onCopyText(selectedText)
+                clearSelection()
+            },
+            onShare = {
+                onShareText(selectedText)
+                clearSelection()
+            },
+            onGemini = {
+                clearSelection()
+                onAskGemini(selectedText)
+            },
+            onSelectAll = {
+                selectionStart = 0
+                selectionEnd = words.lastIndex
+            }
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { layoutCoords = it }
+            // 1. Handle dragging and tap-to-clear when selection is active
+            .pointerInput(words, selectionStart, selectionEnd) {
+                val start = selectionStart
+                val end = selectionEnd
+                if (start == null || end == null || words.isEmpty()) return@pointerInput
+
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val lo = min(start, end).coerceIn(0, words.lastIndex)
+                    val hi = max(start, end).coerceIn(0, words.lastIndex)
+                    val w = size.width.toFloat().coerceAtLeast(1f)
+                    val h = size.height.toFloat().coerceAtLeast(1f)
+
+                    val startHandleCenter = Offset(
+                        x = words[lo].left * w - handleRadiusPx * 0.6f,
+                        y = words[lo].bottom * h + handleRadiusPx * 1.15f
+                    )
+                    val endHandleCenter = Offset(
+                        x = words[hi].right * w + handleRadiusPx * 0.6f,
+                        y = words[hi].bottom * h + handleRadiusPx * 1.15f
+                    )
+
+                    val distStart = hypot(down.position.x - startHandleCenter.x, down.position.y - startHandleCenter.y)
+                    val distEnd = hypot(down.position.x - endHandleCenter.x, down.position.y - endHandleCenter.y)
+
+                    val draggingStart = distStart <= handleTouchRadiusPx && distStart <= distEnd
+                    val draggingEnd = !draggingStart && distEnd <= handleTouchRadiusPx
+
+                    if (draggingStart || draggingEnd) {
+                        down.consume()
+                        var anchorStart = lo
+                        var anchorEnd = hi
+                        do {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull() ?: break
+                            if (change.pressed) {
+                                change.consume()
+                                // Bias Y slightly above finger so handle doesn't obscure the line being selected
+                                val targetPos = Offset(change.position.x, change.position.y - handleRadiusPx * 1.4f)
+                                val nearest = findNearestWordIndex(words, targetPos, size)
+                                if (draggingStart) {
+                                    anchorStart = nearest
+                                } else {
+                                    anchorEnd = nearest
+                                }
+                                selectionStart = anchorStart
+                                selectionEnd = anchorEnd
+                            }
+                        } while (event.changes.any { it.pressed })
+                    } else {
+                        // Track if it's a clean tap outside handles -> dismiss selection
+                        var moved = false
+                        do {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull() ?: break
+                            if (hypot(change.position.x - down.position.x, change.position.y - down.position.y) > 18f) {
+                                moved = true
+                            }
+                        } while (event.changes.any { it.pressed })
+                        if (!moved) {
+                            clearSelection()
+                        }
+                    }
+                }
+            }
+            // 2. Long-press directly on any word on the Classic PDF page (+ optional immediate drag)
+            .pointerInput(words) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { startOffset ->
+                        if (words.isEmpty()) {
+                            onFallbackLongPress()
+                        } else {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            val idx = findNearestWordIndex(words, startOffset, size)
+                            selectionStart = idx
+                            selectionEnd = idx
+                        }
+                    },
+                    onDrag = { change, _ ->
+                        if (selectionStart != null && words.isNotEmpty()) {
+                            change.consume()
+                            selectionEnd = findNearestWordIndex(words, change.position, size)
+                        }
+                    }
+                )
+            }
+    ) {
+        val start = selectionStart
+        val end = selectionEnd
+        if (start != null && end != null && words.isNotEmpty()) {
+            val lo = min(start, end).coerceIn(0, words.lastIndex)
+            val hi = max(start, end).coerceIn(0, words.lastIndex)
+            val selectedWords = words.subList(lo, hi + 1)
+
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+
+                // Draw smooth per-line highlight bars
+                val byLine = selectedWords.groupBy { it.lineIndex }
+                val highlightColor = accentColor.copy(alpha = 0.28f)
+                byLine.values.forEach { lineWords ->
+                    val left = lineWords.minOf { it.left } * w
+                    val right = lineWords.maxOf { it.right } * w
+                    val top = lineWords.minOf { it.top } * h
+                    val bottom = lineWords.maxOf { it.bottom } * h
+                    drawRoundRect(
+                        color = highlightColor,
+                        topLeft = Offset(left, top),
+                        size = Size((right - left).coerceAtLeast(4f), (bottom - top).coerceAtLeast(8f)),
+                        cornerRadius = CornerRadius(4f, 4f)
+                    )
+                }
+
+                // Draw native-style left teardrop handle at start of selection
+                val firstWord = words[lo]
+                drawTeardropHandle(
+                    tip = Offset(firstWord.left * w, firstWord.bottom * h),
+                    radius = handleRadiusPx,
+                    pointRight = true,
+                    color = accentColor
+                )
+
+                // Draw native-style right teardrop handle at end of selection
+                val lastWord = words[hi]
+                drawTeardropHandle(
+                    tip = Offset(lastWord.right * w, lastWord.bottom * h),
+                    radius = handleRadiusPx,
+                    pointRight = false,
+                    color = accentColor
+                )
+            }
+        }
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTeardropHandle(
+    tip: Offset,
+    radius: Float,
+    pointRight: Boolean,
+    color: Color
+) {
+    val cx = if (pointRight) tip.x - radius * 0.72f else tip.x + radius * 0.72f
+    val cy = tip.y + radius * 1.05f
+    val path = Path().apply {
+        moveTo(tip.x, tip.y)
+        if (pointRight) {
+            lineTo(cx + radius, cy)
+            lineTo(cx, cy - radius)
+        } else {
+            lineTo(cx - radius, cy)
+            lineTo(cx, cy - radius)
+        }
+        close()
+    }
+    drawPath(path = path, color = color)
+    drawCircle(color = color, radius = radius, center = Offset(cx, cy))
+}
+
+private fun findNearestWordIndex(
+    words: List<PositionedWord>,
+    offset: Offset,
+    size: IntSize
+): Int {
+    val nx = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+    val ny = (offset.y / size.height.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+
+    // First check exact containment
+    words.forEachIndexed { idx, w ->
+        if (nx in w.left..w.right && ny in w.top..w.bottom) return idx
+    }
+
+    // Otherwise nearest word weighted slightly more vertically so line selection feels accurate
+    var bestIdx = 0
+    var bestDist = Float.MAX_VALUE
+    words.forEachIndexed { idx, w ->
+        val cx = (w.left + w.right) * 0.5f
+        val cy = (w.top + w.bottom) * 0.5f
+        val dx = nx - cx
+        val dy = (ny - cy) * 2.4f
+        val dist = dx * dx + dy * dy
+        if (dist < bestDist) {
+            bestDist = dist
+            bestIdx = idx
+        }
+    }
+    return bestIdx
+}
+
+private fun buildSelectedWordsText(words: List<PositionedWord>): String {
+    if (words.isEmpty()) return ""
+    val sb = StringBuilder()
+    var prevLine = words.first().lineIndex
+    words.forEachIndexed { idx, w ->
+        if (idx > 0) {
+            sb.append(if (w.lineIndex == prevLine) " " else "\n")
+        }
+        sb.append(w.text)
+        prevLine = w.lineIndex
+    }
+    return sb.toString().trim()
 }
 
 private fun classicBackdropColor(theme: ReadingTheme): Color = when (theme) {

@@ -282,23 +282,30 @@
       white-space: pre-wrap;
     }
 
-    /* Floating Selection Action Bar (Identical in Classic & Reflow) */
+    /* Floating Selection Pill (Positioned directly above selected text in Classic & Reflow) */
     .selection-bar {
       position: fixed;
       left: 50%;
-      bottom: 62px;
+      top: 72px;
       transform: translateX(-50%);
       background: var(--surface);
-      border: 1.5px solid var(--accent);
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
-      border-radius: 14px;
-      padding: 8px 12px;
+      border: 1px solid var(--border);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+      border-radius: 999px;
+      padding: 6px 10px;
       display: none;
       align-items: center;
-      gap: 8px;
-      z-index: 40;
+      gap: 6px;
+      z-index: 50;
       max-width: calc(100vw - 24px);
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
+      transition: top 0.08s ease-out, left 0.08s ease-out;
+    }
+
+    .selection-bar .btn {
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 12.5px;
     }
 
     .selection-bar.visible {
@@ -306,10 +313,11 @@
     }
 
     .selection-count {
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
       color: var(--accent);
-      padding: 0 6px;
+      padding: 0 4px 0 6px;
+      white-space: nowrap;
     }
 
     /* Bottom Navigation Bar */
@@ -726,6 +734,28 @@
       return paragraphs;
     }
 
+    function positionSelectionBar(sel) {
+      if (!sel || sel.rangeCount === 0) return;
+      const rect = sel.getRangeAt(0).getBoundingClientRect();
+      if (!rect || (rect.width === 0 && rect.height === 0)) return;
+
+      selectionBar.classList.add("visible");
+      const barRect = selectionBar.getBoundingClientRect();
+      const barW = barRect.width || 300;
+      const barH = barRect.height || 44;
+
+      const centerX = rect.left + rect.width / 2;
+      const clampedLeft = Math.max(barW / 2 + 12, Math.min(window.innerWidth - barW / 2 - 12, centerX));
+      let top = rect.top - barH - 10;
+      if (top < 12) {
+        top = rect.bottom + 10;
+      }
+      top = Math.max(12, Math.min(window.innerHeight - barH - 12, top));
+
+      selectionBar.style.left = `${Math.round(clampedLeft)}px`;
+      selectionBar.style.top = `${Math.round(top)}px`;
+    }
+
     function updateSelectionBar() {
       const sel = window.getSelection();
       const text = sel ? sel.toString().trim() : "";
@@ -734,7 +764,7 @@
       if (text && inReader) {
         state.selectedText = text;
         selectionCount.textContent = `${text.length} car.`;
-        selectionBar.classList.add("visible");
+        positionSelectionBar(sel);
       } else if (!text) {
         state.selectedText = "";
         selectionBar.classList.remove("visible");
@@ -749,6 +779,16 @@
     }
 
     document.addEventListener("selectionchange", updateSelectionBar);
+    viewport.addEventListener("scroll", () => {
+      if (state.selectedText) {
+        positionSelectionBar(window.getSelection());
+      }
+    });
+    window.addEventListener("resize", () => {
+      if (state.selectedText) {
+        positionSelectionBar(window.getSelection());
+      }
+    });
 
     // Actions: Copy, Share, Gemini, Deselect
     $("copySelBtn").addEventListener("click", async () => {

@@ -15,12 +15,22 @@ data class ReflowBlock(
     val text: String
 )
 
+data class PositionedWord(
+    val text: String,
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val lineIndex: Int
+)
+
 data class ReflowPageContent(
     val pageIndex: Int,
     val blocks: List<ReflowBlock>,
     val rawText: String,
     val isLikelyScanned: Boolean,
-    val hasEmbeddedImages: Boolean = false
+    val hasEmbeddedImages: Boolean = false,
+    val positionedWords: List<PositionedWord> = emptyList()
 )
 
 data class SearchMatch(

@@ -184,9 +184,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
 
             persistStateNow()
 
-            if (restoredMode == ReaderViewMode.REFLOW) {
-                loadReflowPage(safePage)
-            }
+            loadReflowPage(safePage)
         }
     }
 
@@ -198,10 +196,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
 
         _uiState.update { it.copy(currentPage = clamped) }
         scheduleSave()
-
-        if (_uiState.value.viewMode == ReaderViewMode.REFLOW) {
-            loadReflowPage(clamped)
-        }
+        loadReflowPage(clamped)
     }
 
     fun jumpToPage(pageIndex: Int) {
@@ -215,9 +210,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
         scheduleSave()
-        if (_uiState.value.viewMode == ReaderViewMode.REFLOW) {
-            loadReflowPage(clamped)
-        }
+        loadReflowPage(clamped)
     }
 
     fun toggleReflowMode() {

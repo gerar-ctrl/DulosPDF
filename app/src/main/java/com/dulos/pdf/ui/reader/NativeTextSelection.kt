@@ -237,3 +237,124 @@ private class DulosFloatingTextToolbar(
         }
     }
 }
+
+/**
+ * Controller for showing Android's native [ActionMode.TYPE_FLOATING] pill
+ * (Copiar · Compartir · Gemini · Todo) directly over a Classic PDF page selection.
+ */
+class ClassicFloatingSelectionController(
+    private val view: View
+) {
+    private var actionMode: ActionMode? = null
+    private var contentRect: Rect = Rect.Zero
+    private var onCopy: (() -> Unit)? = null
+    private var onShare: (() -> Unit)? = null
+    private var onGemini: (() -> Unit)? = null
+    private var onSelectAll: (() -> Unit)? = null
+
+    fun show(
+        rect: Rect,
+        onCopy: () -> Unit,
+        onShare: () -> Unit,
+        onGemini: () -> Unit,
+        onSelectAll: () -> Unit
+    ) {
+        this.contentRect = rect
+        this.onCopy = onCopy
+        this.onShare = onShare
+        this.onGemini = onGemini
+        this.onSelectAll = onSelectAll
+
+        val existing = actionMode
+        if (existing == null) {
+            actionMode = view.startActionMode(
+                ClassicFloatingCallback(),
+                ActionMode.TYPE_FLOATING
+            )
+        } else {
+            existing.invalidate()
+            existing.invalidateContentRect()
+        }
+    }
+
+    fun hide() {
+        actionMode?.finish()
+        actionMode = null
+    }
+
+    private inner class ClassicFloatingCallback : ActionMode.Callback2() {
+        override fun onCreateActionMode(mode: ActionMode?, menu: Menu?): Boolean {
+            populate(menu)
+            return true
+        }
+
+        override fun onPrepareActionMode(mode: ActionMode?, menu: Menu?): Boolean {
+            menu?.clear()
+            populate(menu)
+            return true
+        }
+
+        private fun populate(menu: Menu?) {
+            if (menu == null) return
+            menu.add(0, MENU_ID_COPY, 0, "Copiar")
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            menu.add(0, MENU_ID_SHARE, 1, "Compartir")
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            menu.add(0, MENU_ID_GEMINI, 2, "Gemini")
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            menu.add(0, MENU_ID_SELECT_ALL, 3, "Todo")
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+        }
+
+        override fun onActionItemClicked(mode: ActionMode?, item: MenuItem?): Boolean {
+            return when (item?.itemId) {
+                MENU_ID_COPY -> {
+                    onCopy?.invoke()
+                    mode?.finish()
+                    true
+                }
+                MENU_ID_SHARE -> {
+                    onShare?.invoke()
+                    mode?.finish()
+                    true
+                }
+                MENU_ID_GEMINI -> {
+                    onGemini?.invoke()
+                    mode?.finish()
+                    true
+                }
+                MENU_ID_SELECT_ALL -> {
+                    onSelectAll?.invoke()
+                    true
+                }
+                else -> false
+            }
+        }
+
+        override fun onDestroyActionMode(mode: ActionMode?) {
+            if (actionMode === mode) {
+                actionMode = null
+            }
+        }
+
+        override fun onGetContentRect(mode: ActionMode?, view: View?, outRect: AndroidRect?) {
+            outRect?.set(
+                contentRect.left.roundToInt(),
+                contentRect.top.roundToInt(),
+                contentRect.right.roundToInt(),
+                contentRect.bottom.roundToInt()
+            )
+        }
+    }
+}
+
+@Composable
+fun rememberClassicSelectionController(): ClassicFloatingSelectionController {
+    val view = LocalView.current
+    val controller = remember(view) { ClassicFloatingSelectionController(view) }
+    DisposableEffect(controller) {
+        onDispose { controller.hide() }
+    }
+    return controller
+}
+

@@ -3,6 +3,7 @@ package com.dulos.pdf.engine
 import android.content.Context
 import android.net.Uri
 import android.util.LruCache
+import com.dulos.pdf.model.PositionedWord
 import com.dulos.pdf.model.ReflowPageContent
 import com.dulos.pdf.model.SearchMatch
 import com.dulos.pdf.model.TocEntry
@@ -102,7 +103,7 @@ class PdfTextExtractor(
                     val plainText = stripper.getText(doc)
                     val hasImages = pageHasImages(doc.getPage(pageIndex))
 
-                    val result = if (stripper.capturedLines.isNotEmpty()) {
+                    val baseResult = if (stripper.capturedLines.isNotEmpty()) {
                         PdfReflowEngine.reflowStructuredLines(
                             pageIndex = pageIndex,
                             rawLines = stripper.capturedLines,
@@ -115,6 +116,7 @@ class PdfTextExtractor(
                             hasEmbeddedImages = hasImages
                         )
                     }
+                    val result = baseResult.copy(positionedWords = stripper.capturedWords.toList())
 
                     pageCache.put(pageIndex, result)
                     result
@@ -255,6 +257,8 @@ class PdfTextExtractor(
 
     private class StructuredLineStripper : PDFTextStripper() {
         val capturedLines = mutableListOf<ExtractedLine>()
+        val capturedWords = mutableListOf<PositionedWord>()
+        private var currentLineIndex = 0
 
         override fun writeString(text: String?, textPositions: MutableList<TextPosition>?) {
             val rawLine = text?.trim().orEmpty()
@@ -282,8 +286,78 @@ class PdfTextExtractor(
                         isTabular = columnBreaks >= 1
                     )
                 )
+
+                capturePositionedWords(textPositions, avgFontSize, currentLineIndex)
+                currentLineIndex++
             }
             super.writeString(text, textPositions)
+        }
+
+        private fun capturePositionedWords(
+            positions: List<TextPosition>,
+            avgFontSize: Float,
+            lineIdx: Int
+        ) {
+            val pageW = positions.firstOrNull()?.pageWidth?.takeIf { it > 1f } ?: return
+            val pageH = positions.firstOrNull()?.pageHeight?.takeIf { it > 1f } ?: return
+            val wordGapThreshold = (avgFontSize * 0.34f).coerceAtLeast(2.5f)
+
+            val sb = StringBuilder()
+            var minX = Float.MAX_VALUE
+            var maxX = 0f
+            var minTop = Float.MAX_VALUE
+            var maxBottom = 0f
+            var prevEndX = -1f
+
+            fun flushWord() {
+                val word = sb.toString().trim()
+                if (word.isNotEmpty() && minX < Float.MAX_VALUE && maxX > minX) {
+                    val normLeft = (minX / pageW).coerceIn(0f, 1f)
+                    val normRight = (maxX / pageW).coerceIn(normLeft, 1f)
+                    val normTop = (minTop / pageH).coerceIn(0f, 1f)
+                    val normBottom = (maxBottom / pageH).coerceIn(normTop, 1f)
+                    capturedWords.add(
+                        PositionedWord(
+                            text = word,
+                            left = normLeft,
+                            top = normTop,
+                            right = normRight,
+                            bottom = normBottom,
+                            lineIndex = lineIdx
+                        )
+                    )
+                }
+                sb.clear()
+                minX = Float.MAX_VALUE
+                maxX = 0f
+                minTop = Float.MAX_VALUE
+                maxBottom = 0f
+            }
+
+            for (pos in positions) {
+                val ch = pos.unicode ?: continue
+                if (ch.isBlank()) {
+                    flushWord()
+                    prevEndX = pos.xDirAdj + pos.widthDirAdj
+                    continue
+                }
+                val startX = pos.xDirAdj
+                val endX = startX + pos.widthDirAdj.coerceAtLeast(1f)
+                if (prevEndX >= 0f && (startX - prevEndX) > wordGapThreshold && sb.isNotEmpty()) {
+                    flushWord()
+                }
+                val h = pos.heightDir.takeIf { it > 0.5f } ?: avgFontSize
+                val topY = pos.yDirAdj - h * 1.05f
+                val bottomY = pos.yDirAdj + h * 0.25f
+
+                sb.append(ch)
+                if (startX < minX) minX = startX
+                if (endX > maxX) maxX = endX
+                if (topY < minTop) minTop = topY
+                if (bottomY > maxBottom) maxBottom = bottomY
+                prevEndX = endX
+            }
+            flushWord()
         }
 
         private fun formatWithColumnGaps(

@@ -284,8 +284,12 @@ fun ReaderScreen(
                                 pageFitMode = state.pageFitMode,
                                 isFullscreen = state.isFullscreen,
                                 readingTheme = state.themeMode,
+                                reflowPages = state.reflowPages,
                                 onVisiblePageChanged = onVisiblePageChanged,
                                 onToggleFullscreen = onToggleFullscreen,
+                                onCopyText = copyToClipboard,
+                                onShareText = shareText,
+                                onAskGemini = { selectedText -> geminiParagraph = selectedText },
                                 onLongPressPage = openTextSelection,
                                 modifier = Modifier.fillMaxSize()
                             )
