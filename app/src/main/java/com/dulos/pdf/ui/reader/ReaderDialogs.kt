@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,19 +15,24 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -34,10 +40,8 @@ import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
@@ -60,6 +64,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,17 +73,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.TextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.dulos.pdf.model.ReflowPageContent
 import com.dulos.pdf.model.SearchMatch
+import com.dulos.pdf.model.TextAlignmentMode
 import com.dulos.pdf.model.TocEntry
 import com.dulos.pdf.ui.theme.LocalDulosColors
+import com.dulos.pdf.ui.theme.ReadingFonts
 
 @Composable
 fun JumpToPageDialog(
@@ -668,65 +686,66 @@ fun AskGeminiSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private object NoOpTextToolbar : TextToolbar {
+    override val status: TextToolbarStatus = TextToolbarStatus.Hidden
+    override fun hide() = Unit
+    override fun showMenu(
+        rect: Rect,
+        onCopyRequested: (() -> Unit)?,
+        onPasteRequested: (() -> Unit)?,
+        onCutRequested: (() -> Unit)?,
+        onSelectAllRequested: (() -> Unit)?
+    ) = Unit
+}
+
 @Composable
 fun ShareAndSelectTextSheet(
     pageNumber: Int,
     content: ReflowPageContent?,
     isLoading: Boolean,
-    initialSelectedText: String?,
+    fontId: String,
+    fontSizeSp: Float,
+    lineHeightMultiplier: Float,
+    marginDp: Int,
+    textAlignment: TextAlignmentMode,
     onDismiss: () -> Unit,
     onCopyText: (String) -> Unit,
     onShareText: (String) -> Unit,
     onAskGemini: (String) -> Unit
 ) {
     val extra = LocalDulosColors.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val fontOption = remember(fontId) { ReadingFonts.findById(fontId) }
 
-    val blocks = remember(content) {
-        content?.blocks?.filter { it.text.isNotBlank() }.orEmpty()
+    val fullPageText = remember(content) {
+        val fromBlocks = content?.blocks
+            ?.map { it.text.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.joinToString("\n\n")
+            .orEmpty()
+        fromBlocks.ifBlank { content?.rawText?.trim().orEmpty() }
     }
 
-    var selectedBlockIds by remember(pageNumber, initialSelectedText, blocks.size) {
-        mutableStateOf(
-            if (!initialSelectedText.isNullOrBlank()) {
-                val matching = blocks.firstOrNull { it.text.trim() == initialSelectedText.trim() }
-                if (matching != null) setOf(matching.id) else emptySet()
-            } else {
-                emptySet()
-            }
-        )
-    }
-
-    var textFieldValue by remember(pageNumber, initialSelectedText) {
-        val initial = initialSelectedText?.trim().orEmpty()
+    var textFieldValue by remember(pageNumber) {
         mutableStateOf(
             TextFieldValue(
-                text = initial,
-                selection = TextRange(initial.length)
+                text = fullPageText,
+                selection = TextRange.Zero
             )
         )
     }
 
-    fun syncTextFromSelectedBlocks(ids: Set<Int>) {
-        selectedBlockIds = ids
-        val joined = blocks
-            .filter { ids.contains(it.id) }
-            .joinToString("\n\n") { it.text.trim() }
-        textFieldValue = TextFieldValue(
-            text = joined,
-            selection = TextRange(joined.length)
-        )
+    LaunchedEffect(fullPageText) {
+        if (textFieldValue.text != fullPageText) {
+            textFieldValue = TextFieldValue(
+                text = fullPageText,
+                selection = TextRange.Zero
+            )
+        }
     }
 
-    fun clearSelection() {
-        selectedBlockIds = emptySet()
-        textFieldValue = TextFieldValue("")
-    }
-
-    val highlightedSubstring = remember(textFieldValue) {
+    val selectedText = remember(textFieldValue) {
         val sel = textFieldValue.selection
-        if (!sel.collapsed) {
+        if (!sel.collapsed && textFieldValue.text.isNotEmpty()) {
             val start = sel.min.coerceIn(0, textFieldValue.text.length)
             val end = sel.max.coerceIn(start, textFieldValue.text.length)
             textFieldValue.text.substring(start, end).trim()
@@ -735,314 +754,298 @@ fun ShareAndSelectTextSheet(
         }
     }
 
-    val activeText = highlightedSubstring.ifBlank { textFieldValue.text.trim() }
-    val hasSelection = activeText.isNotBlank()
+    val hasSelection = selectedText.isNotBlank()
 
-    ModalBottomSheet(
+    val selectionColors = remember(extra.accent) {
+        TextSelectionColors(
+            handleColor = extra.accent,
+            backgroundColor = extra.accent.copy(alpha = 0.28f)
+        )
+    }
+
+    Dialog(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = extra.cardSurface,
-        contentColor = extra.readerText
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Pinned header with Back Arrow
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Volver a la lectura",
-                        tint = extra.readerText
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Seleccionar texto",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = extra.readerText
-                    )
-                    Text(
-                        text = "Página $pageNumber · Toca para seleccionar o deseleccionar",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = extra.readerSecondaryText
-                    )
-                }
-            }
-            HorizontalDivider(color = extra.subtleBorder)
-
-            when {
-                isLoading && content == null -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(180.dp)
-                            .navigationBarsPadding(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+        Surface(
+            color = extra.paperBackground,
+            contentColor = extra.readerText,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Pinned top bar with Back Arrow and quick Select All / Clear controls
+                Surface(
+                    color = extra.toolbarSurface,
+                    shadowElevation = 2.dp
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            CircularProgressIndicator(color = extra.accent)
-                            Text(
-                                text = "Extrayendo texto de la página $pageNumber…",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = extra.readerSecondaryText
-                            )
-                        }
-                    }
-                }
-
-                (content == null || content.isLikelyScanned || content.rawText.isBlank()) && initialSelectedText.isNullOrBlank() -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "Esta página es una imagen escaneada sin texto seleccionable embebido.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = extra.readerSecondaryText
-                        )
-                        OutlinedButton(
-                            onClick = onDismiss,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Volver")
-                        }
-                    }
-                }
-
-                else -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (blocks.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                            IconButton(onClick = onDismiss) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Volver a la lectura",
+                                    tint = extra.readerText
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Secciones (${selectedBlockIds.size}/${blocks.size})",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    text = "Seleccionar texto",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = extra.readerText
+                                )
+                                Text(
+                                    text = "Página $pageNumber · Mantén presionado y arrastra",
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = extra.readerSecondaryText
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    TextButton(
-                                        onClick = { syncTextFromSelectedBlocks(blocks.map { it.id }.toSet()) }
-                                    ) {
-                                        Text("Seleccionar todo", color = extra.accent)
-                                    }
-                                    TextButton(
-                                        onClick = { clearSelection() },
-                                        enabled = hasSelection || selectedBlockIds.isNotEmpty()
-                                    ) {
-                                        Text("Deseleccionar")
-                                    }
-                                }
                             }
-
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                blocks.forEach { block ->
-                                    val isSelected = selectedBlockIds.contains(block.id)
-                                    Surface(
-                                        color = if (isSelected) extra.accentContainer.copy(alpha = 0.45f) else extra.paperBackground,
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(
-                                            width = if (isSelected) 1.5.dp else 1.dp,
-                                            color = if (isSelected) extra.accent else extra.subtleBorder
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                val updated = if (isSelected) {
-                                                    selectedBlockIds - block.id
-                                                } else {
-                                                    selectedBlockIds + block.id
-                                                }
-                                                syncTextFromSelectedBlocks(updated)
-                                            }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                            verticalAlignment = Alignment.Top,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                                contentDescription = null,
-                                                tint = if (isSelected) extra.accent else extra.readerSecondaryText,
-                                                modifier = Modifier
-                                                    .padding(top = 2.dp)
-                                                    .size(18.dp)
-                                            )
-                                            Text(
-                                                text = block.text.trim(),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = extra.readerText,
-                                                maxLines = 4,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (textFieldValue.text.isNotEmpty()) {
-                            OutlinedTextField(
-                                value = textFieldValue,
-                                onValueChange = { textFieldValue = it },
-                                label = { Text("Parte seleccionada (puedes resaltar o recortar)") },
-                                minLines = 3,
-                                maxLines = 6,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            if (highlightedSubstring.isNotBlank()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Se usará solo el fragmento resaltado (${highlightedSubstring.length} car.)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = extra.accent
-                                    )
+                            if (fullPageText.isNotEmpty()) {
+                                if (hasSelection) {
                                     TextButton(
                                         onClick = {
-                                            textFieldValue = textFieldValue.copy(
-                                                selection = TextRange(textFieldValue.text.length)
+                                            textFieldValue = textFieldValue.copy(selection = TextRange.Zero)
+                                        }
+                                    ) {
+                                        Text("Deseleccionar", color = extra.readerSecondaryText)
+                                    }
+                                } else {
+                                    TextButton(
+                                        onClick = {
+                                            textFieldValue = TextFieldValue(
+                                                text = fullPageText,
+                                                selection = TextRange(0, fullPageText.length)
                                             )
                                         }
                                     ) {
-                                        Text("Quitar resaltado")
+                                        Text("Todo", color = extra.accent)
                                     }
                                 }
                             }
                         }
+                        HorizontalDivider(color = extra.subtleBorder)
+                    }
+                }
 
-                        // Show Copiar, Compartir, and Gemini ONLY once the user has selected text
-                        AnimatedVisibility(
-                            visible = hasSelection,
-                            enter = fadeIn() + expandVertically(),
-                            exit = fadeOut() + shrinkVertically()
+                when {
+                    isLoading && content == null -> {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .navigationBarsPadding(),
+                            contentAlignment = Alignment.Center
                         ) {
                             Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CircularProgressIndicator(color = extra.accent)
+                                Text(
+                                    text = "Extrayendo texto de la página $pageNumber…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = extra.readerSecondaryText
+                                )
+                            }
+                        }
+                    }
+
+                    content == null || content.isLikelyScanned || fullPageText.isBlank() -> {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Text(
+                                    text = "Esta página es una imagen escaneada sin texto seleccionable embebido.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = extra.readerSecondaryText,
+                                    textAlign = TextAlign.Center
+                                )
+                                OutlinedButton(
+                                    onClick = onDismiss,
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text("Volver a la lectura")
+                                }
+                            }
+                        }
+                    }
+
+                    else -> {
+                        // Conventional finger text selection surface with native teardrop handles
+                        CompositionLocalProvider(
+                            LocalTextSelectionColors provides selectionColors,
+                            LocalTextToolbar provides NoOpTextToolbar
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .background(extra.paperBackground)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(
+                                        horizontal = marginDp.coerceIn(14, 32).dp,
+                                        vertical = 18.dp
+                                    )
+                            ) {
+                                BasicTextField(
+                                    value = textFieldValue,
+                                    onValueChange = { updated ->
+                                        textFieldValue = updated.copy(text = fullPageText)
+                                    },
+                                    readOnly = true,
+                                    cursorBrush = SolidColor(Color.Transparent),
+                                    textStyle = TextStyle(
+                                        fontFamily = fontOption.fontFamily,
+                                        fontSize = fontSizeSp.coerceIn(14f, 30f).sp,
+                                        lineHeight = (fontSizeSp.coerceIn(14f, 30f) * lineHeightMultiplier).sp,
+                                        color = extra.readerText,
+                                        textAlign = if (textAlignment == TextAlignmentMode.JUSTIFY) {
+                                            TextAlign.Justify
+                                        } else {
+                                            TextAlign.Start
+                                        }
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Spacer(modifier = Modifier.height(32.dp))
+                            }
+                        }
+
+                        // Pinned bottom bar: hint when nothing selected, Copiar / Compartir / Gemini once selected
+                        Surface(
+                            color = extra.toolbarSurface,
+                            shadowElevation = 4.dp
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
                             ) {
                                 HorizontalDivider(color = extra.subtleBorder)
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                AnimatedVisibility(
+                                    visible = hasSelection,
+                                    enter = fadeIn() + expandVertically(),
+                                    exit = fadeOut() + shrinkVertically()
                                 ) {
-                                    Text(
-                                        text = "Opciones para tu selección",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = extra.readerText
-                                    )
-                                    TextButton(onClick = { clearSelection() }) {
-                                        Text("Deseleccionar", color = extra.readerSecondaryText)
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "${selectedText.length} caracteres seleccionados",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = extra.accent
+                                            )
+                                            Text(
+                                                text = "Arrastra los bordes para ajustar",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = extra.readerSecondaryText
+                                            )
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    if (selectedText.isNotBlank()) {
+                                                        onCopyText(selectedText)
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ContentCopy,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Copiar", maxLines = 1)
+                                            }
+
+                                            OutlinedButton(
+                                                onClick = {
+                                                    if (selectedText.isNotBlank()) {
+                                                        onDismiss()
+                                                        onShareText(selectedText)
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier.weight(1.1f)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Share,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Compartir", maxLines = 1)
+                                            }
+
+                                            Button(
+                                                onClick = {
+                                                    if (selectedText.isNotBlank()) {
+                                                        onDismiss()
+                                                        onAskGemini(selectedText)
+                                                    }
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = extra.accent),
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.AutoAwesome,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Gemini", maxLines = 1)
+                                            }
+                                        }
                                     }
                                 }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            if (activeText.isNotBlank()) {
-                                                onCopyText(activeText)
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ContentCopy,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Copiar", maxLines = 1)
-                                    }
-
-                                    OutlinedButton(
-                                        onClick = {
-                                            if (activeText.isNotBlank()) {
-                                                onDismiss()
-                                                onShareText(activeText)
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.weight(1.1f)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Share,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Compartir", maxLines = 1)
-                                    }
-
-                                    Button(
-                                        onClick = {
-                                            if (activeText.isNotBlank()) {
-                                                onDismiss()
-                                                onAskGemini(activeText)
-                                            }
-                                        },
-                                        colors = ButtonDefaults.buttonColors(containerColor = extra.accent),
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.AutoAwesome,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Gemini", maxLines = 1)
-                                    }
+                                if (!hasSelection) {
+                                    Text(
+                                        text = "Mantén presionada una palabra con el dedo y arrastra los bordes para seleccionar la porción de texto que deseas copiar, compartir o enviar a Gemini.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = extra.readerSecondaryText,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                                    )
                                 }
                             }
                         }
-
-                        if (!hasSelection) {
-                            Text(
-                                text = "Toca una o más secciones de arriba para seleccionar texto. Al seleccionar aparecerán las opciones Copiar, Compartir y Gemini.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = extra.readerSecondaryText
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
                     }
                 }
             }

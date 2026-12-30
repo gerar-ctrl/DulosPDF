@@ -105,7 +105,7 @@ fun ReflowReaderView(
     onNextPage: () -> Unit,
     onOpenScannedZoom: () -> Unit,
     onReturnToClassic: () -> Unit,
-    onSelectPortion: (String) -> Unit,
+    onLongPressSelect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val extra = LocalDulosColors.current
@@ -202,7 +202,7 @@ fun ReflowReaderView(
                         },
                         onOpenScannedZoom = onOpenScannedZoom,
                         onReturnToClassic = onReturnToClassic,
-                        onSelectPortion = onSelectPortion
+                        onLongPressSelect = onLongPressSelect
                     )
                 }
             }
@@ -229,7 +229,7 @@ fun ReflowReaderView(
                 onNextPage = onNextPage,
                 onOpenScannedZoom = onOpenScannedZoom,
                 onReturnToClassic = onReturnToClassic,
-                onSelectPortion = onSelectPortion
+                onLongPressSelect = onLongPressSelect
             )
         }
     }
@@ -257,7 +257,7 @@ private fun ReflowSinglePageBody(
     onNextPage: () -> Unit,
     onOpenScannedZoom: () -> Unit,
     onReturnToClassic: () -> Unit,
-    onSelectPortion: (String) -> Unit
+    onLongPressSelect: () -> Unit
 ) {
     val extra = LocalDulosColors.current
     val listState = rememberLazyListState()
@@ -343,7 +343,7 @@ private fun ReflowSinglePageBody(
                                     searchQuery = searchQuery,
                                     showEdgesMode = true,
                                     onSingleTap = onToggleFullscreen,
-                                    onLongPress = { onSelectPortion(block.text) }
+                                    onLongPress = onLongPressSelect
                                 )
                             }
 
@@ -387,7 +387,7 @@ private fun ReflowSinglePageBody(
                             searchQuery = searchQuery,
                             showEdgesMode = false,
                             onSingleTap = onToggleFullscreen,
-                            onLongPress = { onSelectPortion(block.text) }
+                            onLongPress = onLongPressSelect
                         )
                     }
 

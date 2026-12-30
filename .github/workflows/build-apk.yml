@@ -60,10 +60,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view v1.5.0 >/dev/null 2>&1; then
-            gh release upload v1.5.0 dist/DulosPDF.apk --clobber
+          if gh release view v1.6.0 >/dev/null 2>&1; then
+            gh release upload v1.6.0 dist/DulosPDF.apk --clobber
           else
-            gh release create v1.5.0 dist/DulosPDF.apk \
-              --title "Dulos PDF v1.5.0" \
-              --notes "Actualización v1.5.0 de Dulos PDF: selección de texto unificada e idéntica en modo Clásico y modo Reflujo (seleccionar parte del texto, deseleccionar, y mostrar las opciones Copiar, Compartir y Gemini abriendo Consultar con Gemini) + vista previa en vivo fija en la configuración de texto para ver los cambios al instante."
+            gh release create v1.6.0 dist/DulosPDF.apk \
+              --title "Dulos PDF v1.6.0" \
+              --notes "Actualización v1.6.0 de Dulos PDF: selección de texto manual convencional con el dedo (arrastrando los bordes de selección) idéntica en modo Clásico y modo Reflujo, con opciones Copiar, Compartir y Gemini."
           fi

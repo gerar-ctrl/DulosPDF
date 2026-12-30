@@ -123,7 +123,6 @@ fun ReaderScreen(
     var showSearchSheet by remember { mutableStateOf(false) }
     var showTocSheet by remember { mutableStateOf(false) }
     var showShareSelectSheet by remember { mutableStateOf(false) }
-    var initialShareText by remember { mutableStateOf<String?>(null) }
     var geminiParagraph by remember { mutableStateOf<String?>(null) }
 
     // Independent local reader brightness & true immersive fullscreen insets
@@ -135,10 +134,7 @@ fun ReaderScreen(
     BackHandler {
         when {
             geminiParagraph != null -> geminiParagraph = null
-            showShareSelectSheet -> {
-                showShareSelectSheet = false
-                initialShareText = null
-            }
+            showShareSelectSheet -> showShareSelectSheet = false
             showTypographySheet -> showTypographySheet = false
             showSearchSheet -> showSearchSheet = false
             showTocSheet -> showTocSheet = false
@@ -170,8 +166,7 @@ fun ReaderScreen(
         }
     }
 
-    val openShareSelectSheet: (String?) -> Unit = { preselected ->
-        initialShareText = preselected
+    val openTextSelection: () -> Unit = {
         onEnsurePageTextLoaded()
         showShareSelectSheet = true
     }
@@ -291,7 +286,7 @@ fun ReaderScreen(
                                 readingTheme = state.themeMode,
                                 onVisiblePageChanged = onVisiblePageChanged,
                                 onToggleFullscreen = onToggleFullscreen,
-                                onLongPressPage = { openShareSelectSheet(null) },
+                                onLongPressPage = openTextSelection,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -320,7 +315,7 @@ fun ReaderScreen(
                                 onNextPage = { onJumpToPage(state.currentPage + 1) },
                                 onOpenScannedZoom = onOpenScannedZoom,
                                 onReturnToClassic = onReturnToClassic,
-                                onSelectPortion = { portion -> openShareSelectSheet(portion) },
+                                onLongPressSelect = openTextSelection,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -387,8 +382,8 @@ fun ReaderScreen(
                         showTocSheet = true
                     },
                     onToggleBookmark = onToggleBookmark,
-                    onAskGeminiCurrentPage = { openShareSelectSheet(null) },
-                    onShareCurrentPage = { openShareSelectSheet(null) }
+                    onAskGeminiCurrentPage = openTextSelection,
+                    onShareCurrentPage = openTextSelection
                 )
             }
         }
@@ -453,11 +448,12 @@ fun ReaderScreen(
             pageNumber = state.currentPage + 1,
             content = pageContent,
             isLoading = state.isReflowLoading,
-            initialSelectedText = initialShareText,
-            onDismiss = {
-                showShareSelectSheet = false
-                initialShareText = null
-            },
+            fontId = state.fontId,
+            fontSizeSp = state.fontSizeSp,
+            lineHeightMultiplier = state.lineHeightMultiplier,
+            marginDp = state.marginDp,
+            textAlignment = state.textAlignment,
+            onDismiss = { showShareSelectSheet = false },
             onCopyText = copyToClipboard,
             onShareText = shareText,
             onAskGemini = { selectedText -> geminiParagraph = selectedText }
