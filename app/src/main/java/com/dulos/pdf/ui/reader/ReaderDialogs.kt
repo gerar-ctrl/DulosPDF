@@ -686,17 +686,6 @@ fun AskGeminiSheet(
     }
 }
 
-private object NoOpTextToolbar : TextToolbar {
-    override val status: TextToolbarStatus = TextToolbarStatus.Hidden
-    override fun hide() = Unit
-    override fun showMenu(
-        rect: Rect,
-        onCopyRequested: (() -> Unit)?,
-        onPasteRequested: (() -> Unit)?,
-        onCutRequested: (() -> Unit)?,
-        onSelectAllRequested: (() -> Unit)?
-    ) = Unit
-}
 
 @Composable
 fun ShareAndSelectTextSheet(
@@ -889,10 +878,20 @@ fun ShareAndSelectTextSheet(
                     }
 
                     else -> {
-                        // Conventional finger text selection surface with native teardrop handles
-                        CompositionLocalProvider(
-                            LocalTextSelectionColors provides selectionColors,
-                            LocalTextToolbar provides NoOpTextToolbar
+                        // Conventional finger text selection surface with native teardrop handles + floating pill
+                        DulosSelectableTextScope(
+                            onCopyText = { text ->
+                                onCopyText(text)
+                                onDismiss()
+                            },
+                            onShareText = { text ->
+                                onShareText(text)
+                                onDismiss()
+                            },
+                            onAskGemini = { text ->
+                                onDismiss()
+                                onAskGemini(text)
+                            }
                         ) {
                             Column(
                                 modifier = Modifier

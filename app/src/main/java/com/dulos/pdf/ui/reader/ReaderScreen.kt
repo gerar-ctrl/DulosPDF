@@ -315,7 +315,9 @@ fun ReaderScreen(
                                 onNextPage = { onJumpToPage(state.currentPage + 1) },
                                 onOpenScannedZoom = onOpenScannedZoom,
                                 onReturnToClassic = onReturnToClassic,
-                                onLongPressSelect = openTextSelection,
+                                onCopyText = copyToClipboard,
+                                onShareText = shareText,
+                                onAskGemini = { selectedText -> geminiParagraph = selectedText },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }

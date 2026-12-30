@@ -61,10 +61,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view v1.6.0 >/dev/null 2>&1; then
-            gh release upload v1.6.0 dist/DulosPDF.apk dist/DulosPDF-PC.zip --clobber
+          if gh release view v1.7.0 >/dev/null 2>&1; then
+            gh release upload v1.7.0 dist/DulosPDF.apk dist/DulosPDF-PC.zip --clobber
           else
-            gh release create v1.6.0 dist/DulosPDF.apk dist/DulosPDF-PC.zip \
-              --title "Dulos PDF v1.6.0" \
-              --notes "Actualización v1.6.0 de Dulos PDF: selección de texto manual convencional con el dedo/ratón idéntica en modo Clásico y modo Reflujo, con opciones Copiar, Compartir y Gemini. Incluye DulosPDF.apk (Android) y DulosPDF-PC.zip (DulosPDF.bat para Windows)."
+            gh release create v1.7.0 dist/DulosPDF.apk dist/DulosPDF-PC.zip \
+              --title "Dulos PDF v1.7.0" \
+              --notes "Actualización v1.7.0 de Dulos PDF: selección de texto nativa tradicional directamente sobre la lectura en modo Reflujo (mantén presionado una palabra, arrastra los manejadores y usa la barra flotante Copiar / Compartir / Gemini / Todo sin abrir ventanas ni listas de secciones), y la misma barra flotante nativa al seleccionar texto en modo Clásico. Incluye DulosPDF.apk (Android) y DulosPDF-PC.zip (Windows)."
           fi

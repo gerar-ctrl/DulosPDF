@@ -1,15 +1,13 @@
 package com.dulos.pdf.ui.reader
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,13 +17,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -43,15 +41,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -105,7 +101,9 @@ fun ReflowReaderView(
     onNextPage: () -> Unit,
     onOpenScannedZoom: () -> Unit,
     onReturnToClassic: () -> Unit,
-    onLongPressSelect: () -> Unit,
+    onCopyText: (String) -> Unit,
+    onShareText: (String) -> Unit,
+    onAskGemini: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val extra = LocalDulosColors.current
@@ -202,7 +200,9 @@ fun ReflowReaderView(
                         },
                         onOpenScannedZoom = onOpenScannedZoom,
                         onReturnToClassic = onReturnToClassic,
-                        onLongPressSelect = onLongPressSelect
+                        onCopyText = onCopyText,
+                        onShareText = onShareText,
+                        onAskGemini = onAskGemini
                     )
                 }
             }
@@ -229,7 +229,9 @@ fun ReflowReaderView(
                 onNextPage = onNextPage,
                 onOpenScannedZoom = onOpenScannedZoom,
                 onReturnToClassic = onReturnToClassic,
-                onLongPressSelect = onLongPressSelect
+                onCopyText = onCopyText,
+                onShareText = onShareText,
+                onAskGemini = onAskGemini
             )
         }
     }
@@ -257,14 +259,16 @@ private fun ReflowSinglePageBody(
     onNextPage: () -> Unit,
     onOpenScannedZoom: () -> Unit,
     onReturnToClassic: () -> Unit,
-    onLongPressSelect: () -> Unit
+    onCopyText: (String) -> Unit,
+    onShareText: (String) -> Unit,
+    onAskGemini: (String) -> Unit
 ) {
     val extra = LocalDulosColors.current
-    val listState = rememberLazyListState()
+    val verticalScrollState = rememberScrollState()
     val horizontalScrollState = rememberScrollState()
 
     LaunchedEffect(pageIndex) {
-        listState.scrollToItem(0)
+        verticalScrollState.scrollTo(0)
         horizontalScrollState.scrollTo(0)
     }
 
@@ -305,101 +309,114 @@ private fun ReflowSinglePageBody(
         else -> {
             val blockSpacing = (fontSizeSp * 0.62f).coerceIn(10f, 22f).dp
 
-            if (pageFitMode == PageFitMode.SHOW_EDGES) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .horizontalScroll(horizontalScrollState)
-                        .padding(horizontal = 10.dp, vertical = if (isFullscreen) 10.dp else 8.dp)
-                ) {
-                    Surface(
-                        color = extra.paperBackground,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.2.dp, extra.subtleBorder),
-                        shadowElevation = if (isFullscreen || isBookFlipMode) 0.dp else 2.dp,
-                        modifier = Modifier.width(showEdgesCanvasWidth)
+            DulosSelectableTextScope(
+                onCopyText = onCopyText,
+                onShareText = onShareText,
+                onAskGemini = onAskGemini
+            ) {
+                if (pageFitMode == PageFitMode.SHOW_EDGES) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .horizontalScroll(horizontalScrollState)
+                            .padding(horizontal = 10.dp, vertical = if (isFullscreen) 10.dp else 8.dp)
                     ) {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                top = 20.dp,
-                                bottom = 24.dp,
-                                start = marginDp.dp,
-                                end = marginDp.dp
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(blockSpacing)
+                        Surface(
+                            color = extra.paperBackground,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.2.dp, extra.subtleBorder),
+                            shadowElevation = if (isFullscreen || isBookFlipMode) 0.dp else 2.dp,
+                            modifier = Modifier
+                                .width(showEdgesCanvasWidth)
+                                .pointerInput(onToggleFullscreen) {
+                                    detectTapGestures(onTap = { onToggleFullscreen() })
+                                }
                         ) {
-                            items(
-                                items = content.blocks,
-                                key = { "edge_p${pageIndex}_b${it.id}" }
-                            ) { block ->
-                                ReflowTextBlockItem(
-                                    block = block,
-                                    fontFamily = fontFamily,
-                                    fontSizeSp = fontSizeSp,
-                                    lineHeightMultiplier = lineHeightMultiplier,
-                                    textAlignment = textAlignment,
-                                    searchQuery = searchQuery,
-                                    showEdgesMode = true,
-                                    onSingleTap = onToggleFullscreen,
-                                    onLongPress = onLongPressSelect
-                                )
-                            }
+                            SelectionContainer {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(verticalScrollState)
+                                        .padding(
+                                            top = 20.dp,
+                                            bottom = 24.dp,
+                                            start = marginDp.dp,
+                                            end = marginDp.dp
+                                        ),
+                                    verticalArrangement = Arrangement.spacedBy(blockSpacing)
+                                ) {
+                                    content.blocks.forEach { block ->
+                                        ReflowTextBlockItem(
+                                            block = block,
+                                            fontFamily = fontFamily,
+                                            fontSizeSp = fontSizeSp,
+                                            lineHeightMultiplier = lineHeightMultiplier,
+                                            textAlignment = textAlignment,
+                                            searchQuery = searchQuery,
+                                            showEdgesMode = true
+                                        )
+                                    }
 
-                            item(key = "edge_footer_$pageIndex") {
-                                ReflowPageFooter(
-                                    pageIndex = pageIndex,
-                                    pageCount = pageCount,
-                                    minimal = isFullscreen || isBookFlipMode,
-                                    isBookFlipMode = isBookFlipMode,
-                                    onPreviousPage = onPreviousPage,
-                                    onNextPage = onNextPage
-                                )
+                                    DisableSelection {
+                                        ReflowPageFooter(
+                                            pageIndex = pageIndex,
+                                            pageCount = pageCount,
+                                            minimal = isFullscreen || isBookFlipMode,
+                                            isBookFlipMode = isBookFlipMode,
+                                            onPreviousPage = onPreviousPage,
+                                            onNextPage = onNextPage
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
-                }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(extra.paperBackground),
-                    contentPadding = PaddingValues(
-                        top = if (isFullscreen) 18.dp else 16.dp,
-                        bottom = 24.dp,
-                        start = marginDp.dp,
-                        end = marginDp.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(blockSpacing)
-                ) {
-                    items(
-                        items = content.blocks,
-                        key = { "fit_p${pageIndex}_b${it.id}" }
-                    ) { block ->
-                        ReflowTextBlockItem(
-                            block = block,
-                            fontFamily = fontFamily,
-                            fontSizeSp = fontSizeSp,
-                            lineHeightMultiplier = lineHeightMultiplier,
-                            textAlignment = textAlignment,
-                            searchQuery = searchQuery,
-                            showEdgesMode = false,
-                            onSingleTap = onToggleFullscreen,
-                            onLongPress = onLongPressSelect
-                        )
-                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(extra.paperBackground)
+                            .pointerInput(onToggleFullscreen) {
+                                detectTapGestures(onTap = { onToggleFullscreen() })
+                            }
+                    ) {
+                        SelectionContainer {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(verticalScrollState)
+                                    .padding(
+                                        top = if (isFullscreen) 18.dp else 16.dp,
+                                        bottom = 24.dp,
+                                        start = marginDp.dp,
+                                        end = marginDp.dp
+                                    ),
+                                verticalArrangement = Arrangement.spacedBy(blockSpacing)
+                            ) {
+                                content.blocks.forEach { block ->
+                                    ReflowTextBlockItem(
+                                        block = block,
+                                        fontFamily = fontFamily,
+                                        fontSizeSp = fontSizeSp,
+                                        lineHeightMultiplier = lineHeightMultiplier,
+                                        textAlignment = textAlignment,
+                                        searchQuery = searchQuery,
+                                        showEdgesMode = false
+                                    )
+                                }
 
-                    item(key = "fit_footer_$pageIndex") {
-                        ReflowPageFooter(
-                            pageIndex = pageIndex,
-                            pageCount = pageCount,
-                            minimal = isFullscreen || isBookFlipMode,
-                            isBookFlipMode = isBookFlipMode,
-                            onPreviousPage = onPreviousPage,
-                            onNextPage = onNextPage
-                        )
+                                DisableSelection {
+                                    ReflowPageFooter(
+                                        pageIndex = pageIndex,
+                                        pageCount = pageCount,
+                                        minimal = isFullscreen || isBookFlipMode,
+                                        isBookFlipMode = isBookFlipMode,
+                                        onPreviousPage = onPreviousPage,
+                                        onNextPage = onNextPage
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -484,7 +501,6 @@ private fun ReflowPageFooter(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ReflowTextBlockItem(
     block: ReflowBlock,
@@ -493,9 +509,7 @@ private fun ReflowTextBlockItem(
     lineHeightMultiplier: Float,
     textAlignment: TextAlignmentMode,
     searchQuery: String,
-    showEdgesMode: Boolean,
-    onSingleTap: () -> Unit,
-    onLongPress: () -> Unit
+    showEdgesMode: Boolean
 ) {
     val extra = LocalDulosColors.current
 
@@ -541,10 +555,6 @@ private fun ReflowTextBlockItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = topExtraPadding)
-            .combinedClickable(
-                onClick = onSingleTap,
-                onLongClick = onLongPress
-            )
     ) {
         if (block.type == ReflowBlockType.TABLE_ROW) {
             val cells = remember(block.text) {
