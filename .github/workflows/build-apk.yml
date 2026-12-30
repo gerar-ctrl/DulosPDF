@@ -37,7 +37,7 @@ jobs:
       - name: Build Release APK
         run: ./gradlew assembleRelease --no-daemon
 
-      - name: Prepare DulosPDF.apk artifact
+      - name: Prepare DulosPDF.apk and DulosPDF-PC.zip artifacts
         run: |
           mkdir -p dist
           APK_SOURCE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
@@ -46,7 +46,8 @@ jobs:
             exit 1
           fi
           cp "$APK_SOURCE" dist/DulosPDF.apk
-          ls -lh dist/DulosPDF.apk
+          (cd pc && zip -r ../dist/DulosPDF-PC.zip DulosPDF.bat DulosPDF-PC.html)
+          ls -lh dist/DulosPDF.apk dist/DulosPDF-PC.zip
 
       - name: Upload DulosPDF.apk artifact
         uses: actions/upload-artifact@v4
@@ -55,15 +56,15 @@ jobs:
           path: dist/DulosPDF.apk
           retention-days: 30
 
-      - name: Publish DulosPDF.apk to GitHub Release
+      - name: Publish DulosPDF.apk and DulosPDF-PC.zip to GitHub Release
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if gh release view v1.6.0 >/dev/null 2>&1; then
-            gh release upload v1.6.0 dist/DulosPDF.apk --clobber
+            gh release upload v1.6.0 dist/DulosPDF.apk dist/DulosPDF-PC.zip --clobber
           else
-            gh release create v1.6.0 dist/DulosPDF.apk \
+            gh release create v1.6.0 dist/DulosPDF.apk dist/DulosPDF-PC.zip \
               --title "Dulos PDF v1.6.0" \
-              --notes "Actualización v1.6.0 de Dulos PDF: selección de texto manual convencional con el dedo (arrastrando los bordes de selección) idéntica en modo Clásico y modo Reflujo, con opciones Copiar, Compartir y Gemini."
+              --notes "Actualización v1.6.0 de Dulos PDF: selección de texto manual convencional con el dedo/ratón idéntica en modo Clásico y modo Reflujo, con opciones Copiar, Compartir y Gemini. Incluye DulosPDF.apk (Android) y DulosPDF-PC.zip (DulosPDF.bat para Windows)."
           fi
